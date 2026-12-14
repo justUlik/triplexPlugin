@@ -49,6 +49,15 @@ function fixture() {
   return {ctx,run:s=>vm.runInContext(s,ctx),root,body,page,components,messages,requests,node,all,setFail:f=>{fail=f;}};
 }
 function plan() {return {reply:'Форма заявки',groups:[{id:'recipient',title:'Получатель'},{id:'service',title:'Услуга'}],items:[{id:'name',parentId:'recipient',key:'text',component:'TextField',text:'Имя получателя',placeholder:'Как к вам обращаться',value:''},{id:'amount',parentId:'service',key:'number',component:'NumberField',text:'Количество',value:''},{id:'submit',parentId:'service',key:'button',component:'Button',text:'Отправить заявку'}]};}
+test('component identity tolerates canonical formatting but rejects another type with exact diagnostic',async()=>{
+  const a=fixture(),p=plan();p.items[0].component=' text field ';p.items[1].component='NUMBER-FIELD';
+  await propose(a,p);await a.run('featureForms.apply()');
+  assert.equal(a.run('featureForms.fields(pixso.getNodeById(rootID)).length'),3);
+  const b=fixture(),bad=plan();bad.items[0].component='Button';b.ctx.payload=bad;
+  await b.run("featureForms.request({task:'Форма',mode:'create'})");
+  await b.run('featureForms.review({requestId:testRequests.at(-1).id,raw:JSON.stringify(payload)})');
+  await assert.rejects(b.run('featureForms.review({requestId:testRequests.at(-1).id,raw:JSON.stringify(payload)})'),/ключ text относится к.*TextField.*Button/);
+});
 test('nested selected frame is accepted but another page and selected instance are rejected',()=>{
   const a=fixture(),container=a.node('FRAME','Обёртка');container.appendChild(a.root);
   assert.equal(a.run('featureForms.inspect().rootId'),a.root.id);

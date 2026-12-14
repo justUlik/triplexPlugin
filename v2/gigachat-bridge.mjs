@@ -77,7 +77,7 @@ function runGigaCode(prompt, stage) {
   return new Promise((resolve, reject) => {
     const request = 'Ответь только текстом. Для этой задачи не нужны инструменты, файлы и команды.\n' + prompt;
     execFile('gigacode', ['-p', request, '--output-format', 'json'], {
-      timeout: 90_000,
+      timeout: 300_000,
       maxBuffer: 512 * 1024,
       windowsHide: true
     }, (error, stdout) => {
@@ -85,7 +85,7 @@ function runGigaCode(prompt, stage) {
         if (error.code === 'ENOENT') {
           reject(new Error('Команда gigacode не найдена в PATH. Проверьте gigacode --help в этом терминале.'));
         } else if (error.killed) {
-          reject(new Error('GigaCode CLI не ответил за 90 секунд.'));
+          reject(new Error('GigaCode CLI не ответил за 5 минут.'));
         } else {
           reject(new Error('GigaCode CLI завершился с ошибкой. Проверьте его авторизацию и неинтерактивный запуск в терминале.'));
         }

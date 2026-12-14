@@ -4809,8 +4809,12 @@ const featureForms = (() => {
     if(!plain(spec) || !safeId(spec.id))throw new Error('Компоненту нужен уникальный строковый id.');
     const asset=catalog.find(c=>c.key===spec.key);
     if(!asset)throw new Error('Недоступен ключ компонента '+String(spec.key));
-    const doc=componentKnowledge({name:asset.name});
-    if(spec.component!==undefined && spec.component!==doc?.name && spec.component!==asset.name)throw new Error('Название и ключ компонента не совпадают.');
+    const doc=triplexKnowledge.components.find(d=>d.name===asset.knowledgeName) || componentKnowledge({name:asset.name});
+    const normalizeName=value=>String(value).normalize('NFKC').trim().toLowerCase().replace(/[\s_.-]+/g,'');
+    const names=[asset.name,doc?.name,...(doc?.aliases || [])].filter(Boolean);
+    if(spec.component!==undefined && (typeof spec.component!=='string' || !names.some(name=>normalizeName(name)===normalizeName(spec.component)))) {
+      throw new Error('Для «'+(spec.text || spec.id)+'» ключ '+asset.key+' относится к «'+asset.name+'»'+(doc?' ('+doc.name+')':'')+', а GigaCode указал «'+String(spec.component)+'». Нужно исправить соответствие, не менять компонент наугад.');
+    }
     let component;
     if(asset.type==='COMPONENT_SET') {
       if(typeof pixso.importComponentSetByKeyAsync!=='function')throw new Error('Pixso не поддерживает импорт набора вариантов.');

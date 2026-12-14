@@ -782,7 +782,7 @@ async function requestModel(prompt, featureStage) {
   };
   progress();
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 100000);
+  const timer = setTimeout(() => controller.abort(), 330000);
   try {
     response = await fetch('http://127.0.0.1:43127/plan', {
       signal: controller.signal,
@@ -803,7 +803,7 @@ async function requestModel(prompt, featureStage) {
     }
     return data.result;
   } catch (error) {
-    if (error.name === 'AbortError') throw new Error('Ответ не получен за 100 секунд. Нажмите «Повторить отправку».');
+    if (error.name === 'AbortError') throw new Error('Ответ не получен за 5 минут 30 секунд. Нажмите «Повторить отправку».');
     throw new Error(error.message || 'Не удалось подключиться. Проверьте, что мост GigaCode запущен на этом компьютере и Pixso разрешён доступ к нему.');
   } finally {
     clearTimeout(timer);clearTimeout(progressTimer);
