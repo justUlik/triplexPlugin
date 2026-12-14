@@ -49,6 +49,12 @@ function fixture() {
   return {ctx,run:s=>vm.runInContext(s,ctx),root,body,page,components,messages,requests,node,all,setFail:f=>{fail=f;}};
 }
 function plan() {return {reply:'Форма заявки',groups:[{id:'recipient',title:'Получатель'},{id:'service',title:'Услуга'}],items:[{id:'name',parentId:'recipient',key:'text',component:'TextField',text:'Имя получателя',placeholder:'Как к вам обращаться',value:''},{id:'amount',parentId:'service',key:'number',component:'NumberField',text:'Количество',value:''},{id:'submit',parentId:'service',key:'button',component:'Button',text:'Отправить заявку'}]};}
+test('message text maps to a real display property without assigning input field metadata',()=>{
+  const a=fixture();
+  a.run(`globalThis.notice={name:'AlertContext',type:'COMPONENT',componentPropertyDefinitions:{'Message#notice':{type:'TEXT',defaultValue:''}}}`);
+  assert.equal(a.run(`featureForms.automaticValues({component:'AlertContext',text:'Расчётный счёт не найден'},notice)['Message#notice']`),'Расчётный счёт не найден');
+  assert.throws(()=>a.run(`featureForms.automaticValues({component:'TextField',text:'Расчётный счёт не найден'},notice)`),/Доступные TEXT: Message#notice/);
+});
 test('component identity tolerates canonical formatting but rejects another type with exact diagnostic',async()=>{
   const a=fixture(),p=plan();p.items[0].component=' text field ';p.items[1].component='NUMBER-FIELD';
   await propose(a,p);await a.run('featureForms.apply()');

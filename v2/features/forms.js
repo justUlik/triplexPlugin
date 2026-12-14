@@ -214,20 +214,21 @@ const featureForms = (() => {
     }
     const name=spec.component || component?.parent?.name || component?.name || componentName(existing),doc=componentKnowledge({name});
     const button=/^Button/.test(doc?.name || '');
+    const displayText=/^(?:Text|CodeText|AlertContext|AlertProcess|Notification|NotificationGrouped|StatusTracker|MarkerStatus)$/.test(doc?.name || '');
     const setRole=(value,pattern,fallback)=>{
       if(value===undefined)return;
       if(typeof value!=='string'||value.length>8000)throw new Error('Некорректный текст компонента.');
       let candidates=Array.from(fields).filter(([key,p])=>p.type==='TEXT'&&pattern.test(key));
       if(!candidates.length && fallback)candidates=Array.from(fields).filter(([key,p])=>p.type==='TEXT'&&fallback.test(key));
       if(candidates.length!==1) {
-        if(value)throw new Error('Не удалось однозначно определить свойство для текста «'+value.slice(0,60)+'». Выберите компонент с доступной подписью.');
+        if(value)throw new Error('Компонент «'+name+'»: не найдено однозначное свойство для «'+value.slice(0,60)+'». Доступные TEXT: '+(Array.from(fields).filter(([,p])=>p.type==='TEXT').map(([key])=>key).join(', ') || 'нет')+'.');
         return;
       }
       const key=candidates[0][0];
       if(Object.hasOwn(out,key)&&out[key]!==value)throw new Error('Семантический текст противоречит точному свойству «'+key+'».');
       out[key]=value;
     };
-    setRole(spec.text,/^(?:label|caption|title|field[ _-]?label|подпись|заголовок)(?:#|$)/i,button?/^(?:text|текст)(?:#|$)/i:doc?.name==='Text'?/^(?:text|content|текст)(?:#|$)/i:undefined);
+    setRole(spec.text,/^(?:label|caption|title|field[ _-]?label|подпись|заголовок)(?:#|$)/i,button?/^(?:text|текст)(?:#|$)/i:displayText?/^(?:text|content|message|body|текст|содержимое|сообщение)(?:#|$)/i:undefined);
     setRole(spec.placeholder,/^(?:placeholder|плейсхолдер|заполнитель)(?:#|$)/i);
     setRole(spec.description,/^(?:description|helper[ _-]?text|описание|подсказка)(?:#|$)/i);
     setRole(spec.value,/^(?:value|input[ _-]?value|значение)(?:#|$)/i,doc?.name==='Text'?/^(?:text|content|текст)(?:#|$)/i:undefined);
