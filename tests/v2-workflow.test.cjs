@@ -4,6 +4,13 @@ const fs = require('node:fs');
 const source = fs.readFileSync(require.resolve('./workflow.test.cjs'), 'utf8')
   .replace("fs.readFileSync('main.js', 'utf8')", "fs.readFileSync('v2/main.js', 'utf8')")
   .replaceAll('triplex-dialog-history-v1', 'triplex-dialog-history-v2')
+  // D02 intentionally enables Button only in v2; legacy keeps its original policy.
+  .replace('catalog excludes buttons and retains specialized components beyond four entries',
+    'v2 catalog includes buttons and retains specialized components beyond four entries')
+  .replace('assert.equal(result.length, 8);', 'assert.equal(result.length, 10);')
+  .replace('assert.equal(knowledge.components.length,133);', 'assert.equal(knowledge.components.length,137);')
+  .replace('assert.equal(messages.at(-1).requestMetrics.documentedTypes,133);',
+    'assert.equal(messages.at(-1).requestMetrics.documentedTypes,137);')
   .replace('opening component settings does not instantiate or export preview until requested',
     'opening component settings requests automatic preview without blocking UI')
   .replace('app.messages.at(-1).item.previewDeferred,true', 'app.messages.at(-1).item.previewDeferred,false')

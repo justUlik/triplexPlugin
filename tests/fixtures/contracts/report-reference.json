@@ -1,0 +1,533 @@
+{
+  "schemaVersion": 1,
+  "id": "report-reference-subset",
+  "revision": 1,
+  "mode": "create",
+  "sources": [
+    {
+      "id": "brief",
+      "kind": "reference",
+      "title": "Эталон отчёта",
+      "locator": "userflow-reference.json",
+      "revision": "reviewed-2026-12-10"
+    }
+  ],
+  "requirements": [
+    {
+      "id": "choose",
+      "kind": "field",
+      "text": "Выбрать тип отчёта",
+      "sourceRefs": [
+        "brief"
+      ]
+    },
+    {
+      "id": "accounts",
+      "kind": "behavior",
+      "text": "Для списка зачислений выбрать несколько счетов",
+      "sourceRefs": [
+        "brief"
+      ]
+    },
+    {
+      "id": "project",
+      "kind": "behavior",
+      "text": "Расчёт стоимости проекта использует один счёт, без периода",
+      "sourceRefs": [
+        "brief"
+      ]
+    },
+    {
+      "id": "required",
+      "kind": "validation",
+      "text": "При отправке без типа отчёта показать ошибку",
+      "sourceRefs": [
+        "brief"
+      ]
+    },
+    {
+      "id": "processing",
+      "kind": "outcome",
+      "text": "После принятия показать обработку, а не готовность",
+      "sourceRefs": [
+        "brief"
+      ]
+    }
+  ],
+  "decisions": [],
+  "questions": [],
+  "form": {
+    "nodes": [
+      {
+        "id": "report",
+        "kind": "screen",
+        "parentId": null,
+        "requirementIds": []
+      },
+      {
+        "id": "details",
+        "kind": "group",
+        "parentId": "report",
+        "requirementIds": [],
+        "component": {
+          "key": "library/Island",
+          "name": "Island"
+        },
+        "properties": {
+          "Collapsed": false
+        }
+      },
+      {
+        "id": "type",
+        "kind": "component",
+        "parentId": "details",
+        "requirementIds": [
+          "choose"
+        ],
+        "component": {
+          "key": "library/SelectField",
+          "name": "SelectField"
+        }
+      },
+      {
+        "id": "multi",
+        "kind": "group",
+        "parentId": "details",
+        "requirementIds": [],
+        "visibleWhen": {
+          "op": "eq",
+          "nodeId": "type",
+          "value": "list"
+        }
+      },
+      {
+        "id": "accounts",
+        "kind": "component",
+        "parentId": "multi",
+        "requirementIds": [
+          "accounts"
+        ],
+        "component": {
+          "key": "library/MultiselectField",
+          "name": "MultiselectField"
+        }
+      },
+      {
+        "id": "period",
+        "kind": "component",
+        "parentId": "multi",
+        "requirementIds": [
+          "accounts"
+        ],
+        "component": {
+          "key": "library/SelectField",
+          "name": "SelectField"
+        }
+      },
+      {
+        "id": "single",
+        "kind": "group",
+        "parentId": "details",
+        "requirementIds": [],
+        "visibleWhen": {
+          "op": "eq",
+          "nodeId": "type",
+          "value": "project"
+        }
+      },
+      {
+        "id": "account",
+        "kind": "component",
+        "parentId": "single",
+        "requirementIds": [
+          "project"
+        ],
+        "component": {
+          "key": "library/SelectField",
+          "name": "SelectField"
+        }
+      },
+      {
+        "id": "submit",
+        "kind": "component",
+        "parentId": "report",
+        "requirementIds": [
+          "required"
+        ],
+        "component": {
+          "key": "library/Button",
+          "name": "Button"
+        },
+        "copy": {
+          "Label": "Сформировать"
+        }
+      },
+      {
+        "id": "status",
+        "kind": "screen",
+        "parentId": null,
+        "requirementIds": []
+      },
+      {
+        "id": "statusText",
+        "kind": "component",
+        "parentId": "status",
+        "requirementIds": [
+          "processing"
+        ],
+        "component": {
+          "key": "library/Text",
+          "name": "Text"
+        },
+        "copy": {
+          "Text": "Отчёт формируется"
+        }
+      }
+    ]
+  },
+  "capabilities": [
+    {
+      "nodeId": "details",
+      "variantKeys": [],
+      "properties": {
+        "Collapsed": {
+          "type": "BOOLEAN"
+        }
+      }
+    },
+    {
+      "nodeId": "type",
+      "variantKeys": [
+        "type/default",
+        "type/open",
+        "type/error"
+      ],
+      "properties": {
+        "Label": {
+          "type": "TEXT"
+        }
+      }
+    },
+    {
+      "nodeId": "accounts",
+      "variantKeys": [
+        "multi/default",
+        "multi/open"
+      ],
+      "properties": {}
+    }
+  ],
+  "flow": {
+    "entryStateIds": [
+      "initial"
+    ],
+    "states": [
+      {
+        "id": "initial",
+        "screenId": "report",
+        "baseStateId": null,
+        "patch": {
+          "values": {
+            "type": "",
+            "accounts": [],
+            "period": null,
+            "account": null
+          },
+          "visible": {
+            "multi": false,
+            "single": false
+          },
+          "variants": {},
+          "properties": {},
+          "errors": []
+        },
+        "kind": "default",
+        "requirementIds": []
+      },
+      {
+        "id": "type-error",
+        "screenId": "report",
+        "baseStateId": "initial",
+        "patch": {
+          "values": {},
+          "visible": {},
+          "variants": {
+            "type": "type/error"
+          },
+          "properties": {},
+          "errors": [
+            {
+              "targetId": "type",
+              "message": "Выберите тип отчёта."
+            }
+          ]
+        },
+        "kind": "validation",
+        "requirementIds": []
+      },
+      {
+        "id": "type-open",
+        "screenId": "report",
+        "baseStateId": "initial",
+        "patch": {
+          "values": {},
+          "visible": {},
+          "variants": {
+            "type": "type/open"
+          },
+          "properties": {}
+        },
+        "kind": "interaction",
+        "requirementIds": []
+      },
+      {
+        "id": "list-empty",
+        "screenId": "report",
+        "baseStateId": "initial",
+        "patch": {
+          "values": {
+            "type": "list",
+            "period": "week"
+          },
+          "visible": {
+            "multi": true,
+            "single": false
+          },
+          "variants": {},
+          "properties": {}
+        },
+        "kind": "interaction",
+        "requirementIds": []
+      },
+      {
+        "id": "accounts-open",
+        "screenId": "report",
+        "baseStateId": "list-empty",
+        "patch": {
+          "values": {},
+          "visible": {},
+          "variants": {
+            "accounts": "multi/open"
+          },
+          "properties": {}
+        },
+        "kind": "interaction",
+        "requirementIds": []
+      },
+      {
+        "id": "accounts-selected",
+        "screenId": "report",
+        "baseStateId": "list-empty",
+        "patch": {
+          "values": {
+            "accounts": [
+              "account-A",
+              "account-B",
+              "account-C"
+            ]
+          },
+          "visible": {},
+          "variants": {},
+          "properties": {}
+        },
+        "kind": "interaction",
+        "requirementIds": []
+      },
+      {
+        "id": "project-empty",
+        "screenId": "report",
+        "baseStateId": "initial",
+        "patch": {
+          "values": {
+            "type": "project"
+          },
+          "visible": {
+            "multi": false,
+            "single": true
+          },
+          "variants": {},
+          "properties": {}
+        },
+        "kind": "interaction",
+        "requirementIds": []
+      },
+      {
+        "id": "project-selected",
+        "screenId": "report",
+        "baseStateId": "project-empty",
+        "patch": {
+          "values": {
+            "account": "project-account-A"
+          },
+          "visible": {},
+          "variants": {},
+          "properties": {}
+        },
+        "kind": "interaction",
+        "requirementIds": []
+      },
+      {
+        "id": "accepted",
+        "screenId": "status",
+        "baseStateId": null,
+        "patch": {
+          "values": {
+            "statusText": "Отчёт формируется"
+          },
+          "visible": {},
+          "variants": {},
+          "properties": {}
+        },
+        "kind": "processing",
+        "requirementIds": []
+      }
+    ],
+    "transitions": [
+      {
+        "id": "submit-empty",
+        "from": "initial",
+        "to": "type-error",
+        "event": "Нажать «Сформировать»",
+        "guard": {
+          "requirementIds": [
+            "required"
+          ],
+          "condition": {
+            "op": "not",
+            "arg": {
+              "op": "present",
+              "nodeId": "type"
+            }
+          }
+        },
+        "actor": "user",
+        "requirementIds": []
+      },
+      {
+        "id": "open-type",
+        "from": "initial",
+        "to": "type-open",
+        "event": "Раскрыть тип отчёта",
+        "guard": null,
+        "actor": "user",
+        "requirementIds": []
+      },
+      {
+        "id": "correct-type",
+        "from": "type-error",
+        "to": "type-open",
+        "event": "Исправить тип",
+        "guard": null,
+        "actor": "user",
+        "requirementIds": []
+      },
+      {
+        "id": "choose-list",
+        "from": "type-open",
+        "to": "list-empty",
+        "event": "Выбрать список зачислений",
+        "guard": null,
+        "actor": "user",
+        "requirementIds": []
+      },
+      {
+        "id": "open-accounts",
+        "from": "list-empty",
+        "to": "accounts-open",
+        "event": "Раскрыть счета",
+        "guard": null,
+        "actor": "user",
+        "requirementIds": []
+      },
+      {
+        "id": "select-accounts",
+        "from": "accounts-open",
+        "to": "accounts-selected",
+        "event": "Подтвердить выбор",
+        "guard": null,
+        "actor": "user",
+        "requirementIds": []
+      },
+      {
+        "id": "choose-project",
+        "from": "type-open",
+        "to": "project-empty",
+        "event": "Выбрать расчёт стоимости проекта",
+        "guard": null,
+        "actor": "user",
+        "requirementIds": []
+      },
+      {
+        "id": "select-account",
+        "from": "project-empty",
+        "to": "project-selected",
+        "event": "Выбрать счёт",
+        "guard": null,
+        "actor": "user",
+        "requirementIds": []
+      },
+      {
+        "id": "accept-list",
+        "from": "accounts-selected",
+        "to": "accepted",
+        "event": "Запрос принят",
+        "guard": null,
+        "actor": "system",
+        "requirementIds": []
+      },
+      {
+        "id": "accept-project",
+        "from": "project-selected",
+        "to": "accepted",
+        "event": "Запрос принят",
+        "guard": null,
+        "actor": "system",
+        "requirementIds": []
+      }
+    ]
+  },
+  "coverage": [
+    {
+      "requirementId": "choose",
+      "nodeIds": [
+        "type"
+      ],
+      "stateIds": [],
+      "transitionIds": []
+    },
+    {
+      "requirementId": "accounts",
+      "nodeIds": [
+        "accounts"
+      ],
+      "stateIds": [],
+      "transitionIds": []
+    },
+    {
+      "requirementId": "project",
+      "nodeIds": [
+        "account"
+      ],
+      "stateIds": [],
+      "transitionIds": []
+    },
+    {
+      "requirementId": "required",
+      "nodeIds": [
+        "submit"
+      ],
+      "stateIds": [],
+      "transitionIds": []
+    },
+    {
+      "requirementId": "processing",
+      "nodeIds": [
+        "statusText"
+      ],
+      "stateIds": [],
+      "transitionIds": []
+    }
+  ],
+  "baseline": null,
+  "approval": null
+}

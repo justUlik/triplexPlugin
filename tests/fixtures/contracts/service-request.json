@@ -1,0 +1,523 @@
+{
+  "schemaVersion": 1,
+  "id": "synthetic-service-request",
+  "revision": 1,
+  "mode": "create",
+  "sources": [
+    {
+      "id": "brief",
+      "kind": "brief",
+      "title": "Синтетический технический кейс: заявка с условным адресом и подтверждением"
+    }
+  ],
+  "requirements": [
+    {
+      "id": "contact-rule",
+      "kind": "field",
+      "text": "Указать контакт",
+      "sourceRefs": [
+        "brief"
+      ]
+    },
+    {
+      "id": "delivery",
+      "kind": "behavior",
+      "text": "При выезде заполнить адрес, иначе скрыть",
+      "sourceRefs": [
+        "brief"
+      ]
+    },
+    {
+      "id": "review-rule",
+      "kind": "behavior",
+      "text": "Проверить заявку перед подтверждением",
+      "sourceRefs": [
+        "brief"
+      ]
+    },
+    {
+      "id": "outcome",
+      "kind": "outcome",
+      "text": "Показать принятую заявку",
+      "sourceRefs": [
+        "brief"
+      ]
+    }
+  ],
+  "decisions": [],
+  "questions": [],
+  "form": {
+    "nodes": [
+      {
+        "id": "request",
+        "kind": "screen",
+        "parentId": null,
+        "requirementIds": []
+      },
+      {
+        "id": "contact-group",
+        "kind": "group",
+        "parentId": "request",
+        "requirementIds": [],
+        "component": {
+          "key": "library/Island",
+          "name": "Island"
+        }
+      },
+      {
+        "id": "contact",
+        "kind": "component",
+        "parentId": "contact-group",
+        "requirementIds": [
+          "contact-rule"
+        ],
+        "component": {
+          "key": "library/TextField",
+          "name": "TextField"
+        },
+        "properties": {
+          "Label": "Контакт",
+          "Required": true
+        }
+      },
+      {
+        "id": "onsite",
+        "kind": "component",
+        "parentId": "request",
+        "requirementIds": [
+          "delivery"
+        ],
+        "component": {
+          "key": "library/Checkbox",
+          "name": "Checkbox"
+        }
+      },
+      {
+        "id": "address-group",
+        "kind": "group",
+        "parentId": "request",
+        "requirementIds": [
+          "delivery"
+        ],
+        "visibleWhen": {
+          "op": "eq",
+          "nodeId": "onsite",
+          "value": true
+        }
+      },
+      {
+        "id": "address",
+        "kind": "component",
+        "parentId": "address-group",
+        "requirementIds": [
+          "delivery"
+        ],
+        "component": {
+          "key": "library/TextField",
+          "name": "TextField"
+        }
+      },
+      {
+        "id": "review",
+        "kind": "screen",
+        "parentId": null,
+        "requirementIds": []
+      },
+      {
+        "id": "summary",
+        "kind": "component",
+        "parentId": "review",
+        "requirementIds": [
+          "review-rule"
+        ],
+        "component": {
+          "key": "library/Text",
+          "name": "Text"
+        }
+      },
+      {
+        "id": "confirm",
+        "kind": "component",
+        "parentId": "review",
+        "requirementIds": [
+          "review-rule"
+        ],
+        "component": {
+          "key": "library/Button",
+          "name": "Button"
+        }
+      },
+      {
+        "id": "done",
+        "kind": "screen",
+        "parentId": null,
+        "requirementIds": []
+      },
+      {
+        "id": "result",
+        "kind": "component",
+        "parentId": "done",
+        "requirementIds": [
+          "outcome"
+        ],
+        "component": {
+          "key": "library/Text",
+          "name": "Text"
+        }
+      }
+    ]
+  },
+  "capabilities": [
+    {
+      "nodeId": "contact",
+      "variantKeys": [],
+      "properties": {
+        "Label": {
+          "type": "TEXT"
+        },
+        "Required": {
+          "type": "BOOLEAN"
+        }
+      }
+    },
+    {
+      "nodeId": "address",
+      "variantKeys": [
+        "address/default",
+        "address/error"
+      ],
+      "properties": {
+        "Label": {
+          "type": "TEXT"
+        }
+      }
+    }
+  ],
+  "flow": {
+    "entryStateIds": [
+      "blank"
+    ],
+    "states": [
+      {
+        "id": "blank",
+        "screenId": "request",
+        "baseStateId": null,
+        "patch": {
+          "values": {
+            "contact": "",
+            "onsite": false,
+            "address": ""
+          },
+          "visible": {
+            "address-group": false
+          },
+          "variants": {},
+          "properties": {},
+          "errors": []
+        },
+        "kind": "default",
+        "requirementIds": []
+      },
+      {
+        "id": "remote",
+        "screenId": "request",
+        "baseStateId": "blank",
+        "patch": {
+          "values": {
+            "contact": "Анна"
+          },
+          "visible": {},
+          "variants": {},
+          "properties": {}
+        },
+        "kind": "interaction",
+        "requirementIds": []
+      },
+      {
+        "id": "onsite-empty",
+        "screenId": "request",
+        "baseStateId": "remote",
+        "patch": {
+          "values": {
+            "onsite": true
+          },
+          "visible": {
+            "address-group": true
+          },
+          "variants": {},
+          "properties": {}
+        },
+        "kind": "interaction",
+        "requirementIds": []
+      },
+      {
+        "id": "address-error",
+        "screenId": "request",
+        "baseStateId": "onsite-empty",
+        "patch": {
+          "values": {},
+          "visible": {},
+          "variants": {
+            "address": "address/error"
+          },
+          "properties": {},
+          "errors": [
+            {
+              "targetId": "address-group",
+              "message": "Укажите адрес выезда."
+            }
+          ]
+        },
+        "kind": "validation",
+        "requirementIds": []
+      },
+      {
+        "id": "onsite-filled",
+        "screenId": "request",
+        "baseStateId": "onsite-empty",
+        "patch": {
+          "values": {
+            "address": "Тестовая улица, 1"
+          },
+          "visible": {},
+          "variants": {},
+          "properties": {},
+          "errors": []
+        },
+        "kind": "interaction",
+        "requirementIds": []
+      },
+      {
+        "id": "remote-again",
+        "screenId": "request",
+        "baseStateId": "onsite-filled",
+        "patch": {
+          "values": {
+            "onsite": false,
+            "address": ""
+          },
+          "visible": {
+            "address-group": false
+          },
+          "variants": {},
+          "properties": {}
+        },
+        "kind": "interaction",
+        "requirementIds": []
+      },
+      {
+        "id": "review-remote",
+        "screenId": "review",
+        "baseStateId": null,
+        "patch": {
+          "values": {
+            "summary": "Контакт: Анна; дистанционно"
+          },
+          "visible": {},
+          "variants": {},
+          "properties": {}
+        },
+        "kind": "default",
+        "requirementIds": []
+      },
+      {
+        "id": "review-onsite",
+        "screenId": "review",
+        "baseStateId": null,
+        "patch": {
+          "values": {
+            "summary": "Контакт: Анна; выезд: Тестовая улица, 1"
+          },
+          "visible": {},
+          "variants": {},
+          "properties": {}
+        },
+        "kind": "default",
+        "requirementIds": []
+      },
+      {
+        "id": "success",
+        "screenId": "done",
+        "baseStateId": null,
+        "patch": {
+          "values": {
+            "result": "Заявка принята"
+          },
+          "visible": {},
+          "variants": {},
+          "properties": {}
+        },
+        "kind": "success",
+        "requirementIds": []
+      }
+    ],
+    "transitions": [
+      {
+        "id": "fill-contact",
+        "from": "blank",
+        "to": "remote",
+        "event": "Указать контакт",
+        "guard": null,
+        "actor": "user",
+        "requirementIds": []
+      },
+      {
+        "id": "choose-onsite",
+        "from": "remote",
+        "to": "onsite-empty",
+        "event": "Выбрать выезд",
+        "guard": null,
+        "actor": "user",
+        "requirementIds": []
+      },
+      {
+        "id": "validate-address",
+        "from": "onsite-empty",
+        "to": "address-error",
+        "event": "Продолжить без адреса",
+        "guard": {
+          "requirementIds": [
+            "delivery"
+          ],
+          "condition": {
+            "op": "all",
+            "args": [
+              {
+                "op": "eq",
+                "nodeId": "onsite",
+                "value": true
+              },
+              {
+                "op": "not",
+                "arg": {
+                  "op": "present",
+                  "nodeId": "address"
+                }
+              }
+            ]
+          }
+        },
+        "actor": "user",
+        "requirementIds": []
+      },
+      {
+        "id": "fill-address",
+        "from": "onsite-empty",
+        "to": "onsite-filled",
+        "event": "Указать адрес",
+        "guard": null,
+        "actor": "user",
+        "requirementIds": []
+      },
+      {
+        "id": "correct-address",
+        "from": "address-error",
+        "to": "onsite-filled",
+        "event": "Исправить адрес",
+        "guard": null,
+        "actor": "user",
+        "requirementIds": []
+      },
+      {
+        "id": "switch-remote",
+        "from": "onsite-filled",
+        "to": "remote-again",
+        "event": "Переключить на дистанционно",
+        "guard": null,
+        "actor": "user",
+        "requirementIds": []
+      },
+      {
+        "id": "review-distance",
+        "from": "remote",
+        "to": "review-remote",
+        "event": "Проверить заявку",
+        "guard": null,
+        "actor": "user",
+        "requirementIds": []
+      },
+      {
+        "id": "review-reset",
+        "from": "remote-again",
+        "to": "review-remote",
+        "event": "Проверить заявку",
+        "guard": null,
+        "actor": "user",
+        "requirementIds": []
+      },
+      {
+        "id": "review-visit",
+        "from": "onsite-filled",
+        "to": "review-onsite",
+        "event": "Проверить заявку",
+        "guard": null,
+        "actor": "user",
+        "requirementIds": []
+      },
+      {
+        "id": "back",
+        "from": "review-onsite",
+        "to": "onsite-filled",
+        "event": "Вернуться к редактированию",
+        "guard": null,
+        "actor": "user",
+        "requirementIds": []
+      },
+      {
+        "id": "accept-distance",
+        "from": "review-remote",
+        "to": "success",
+        "event": "Заявка принята",
+        "guard": null,
+        "actor": "system",
+        "requirementIds": []
+      },
+      {
+        "id": "accept-visit",
+        "from": "review-onsite",
+        "to": "success",
+        "event": "Заявка принята",
+        "guard": null,
+        "actor": "system",
+        "requirementIds": []
+      }
+    ]
+  },
+  "coverage": [
+    {
+      "requirementId": "contact-rule",
+      "nodeIds": [
+        "contact"
+      ],
+      "stateIds": [],
+      "transitionIds": []
+    },
+    {
+      "requirementId": "delivery",
+      "nodeIds": [
+        "onsite",
+        "address-group"
+      ],
+      "stateIds": [],
+      "transitionIds": []
+    },
+    {
+      "requirementId": "review-rule",
+      "nodeIds": [
+        "summary"
+      ],
+      "stateIds": [],
+      "transitionIds": []
+    },
+    {
+      "requirementId": "outcome",
+      "nodeIds": [
+        "result"
+      ],
+      "stateIds": [],
+      "transitionIds": []
+    }
+  ],
+  "baseline": null,
+  "approval": null
+}

@@ -17,7 +17,10 @@ await page.screenshot({path:'/tmp/v2-initial.png'});
 await page.click('#sizeToggle');assert.equal(await page.locator('#sizeOptions').isVisible(),true);
 await page.click('[data-size=MD]');assert.equal(await page.evaluate(()=>sent.at(-1).type),'placeLightbox');
 await receive({type:'error',message:'Не удалось поставить фрейм'});assert.equal(await page.locator('#place').isVisible(),true);
-await page.click('#place');await receive({type:'formPlaced',size:'MD'});assert.equal(await page.locator('#formSetup').isVisible(),true);
+await page.click('#place');await receive({type:'formPlaced',size:'MD'});
+// The original per-component flow is now an explicit advanced option.
+await page.locator('#featureLegacy').evaluate(node=>{node.open=true;});
+assert.equal(await page.locator('#formSetup').isVisible(),true);
 await page.fill('#token','test');await page.fill('#task','Форма инвестирования');await page.click('#prepare');assert.equal(await page.locator('#prepare').getAttribute('aria-busy'),'true');
 await receive({type:'proposal',items:[{uid:1,text:'Количество ЦФА',name:'NumberField'},{uid:2,text:'Сумма',name:'Amount'}]});assert.equal(await page.locator('#items>li').count(),2);assert.equal(await page.locator('#componentChat').isVisible(),false);
 await page.screenshot({path:'/tmp/v2-proposal.png'});
