@@ -18,9 +18,11 @@ const featureForms = (() => {
   }
   function rootNode(id) {
     const selected = pixso.currentPage.selection || [];
-    const root = id ? pixso.getNodeById(id) : selected.length === 1 && selected[0].type === 'FRAME' ? selected[0] : activeFormId && pixso.getNodeById(activeFormId);
-    if(!root || root.type !== 'FRAME' || root.removed || root.parent?.id !== pixso.currentPage.id)throw new Error('Выберите один фрейм формы на текущей странице.');
-    return root;
+    if(!id && selected.length>1)throw new Error('Выделено несколько слоёв. Выберите один фрейм формы.');
+    const root = id ? pixso.getNodeById(id) : selected.length === 1 ? selected[0] : activeFormId && pixso.getNodeById(activeFormId);
+    if(!root)throw new Error('Выберите один фрейм формы на текущей странице.');
+    if(root.type!=='FRAME')throw new Error('Выбран «'+(root.name || '')+'» ('+root.type+'). Нужен фрейм FRAME, а не экземпляр компонента или группа.');
+    return getActiveForm(root.id);
   }
   function signature(root) { return layoutSignature(root); }
   function componentName(n) {return data(n,'triplex-component-name') || n.mainComponent?.parent?.type === 'COMPONENT_SET' && n.mainComponent.parent.name || n.mainComponent?.name || n.name || '';}

@@ -49,6 +49,14 @@ function fixture() {
   return {ctx,run:s=>vm.runInContext(s,ctx),root,body,page,components,messages,requests,node,all,setFail:f=>{fail=f;}};
 }
 function plan() {return {reply:'Форма заявки',groups:[{id:'recipient',title:'Получатель'},{id:'service',title:'Услуга'}],items:[{id:'name',parentId:'recipient',key:'text',component:'TextField',text:'Имя получателя',placeholder:'Как к вам обращаться',value:''},{id:'amount',parentId:'service',key:'number',component:'NumberField',text:'Количество',value:''},{id:'submit',parentId:'service',key:'button',component:'Button',text:'Отправить заявку'}]};}
+test('nested selected frame is accepted but another page and selected instance are rejected',()=>{
+  const a=fixture(),container=a.node('FRAME','Обёртка');container.appendChild(a.root);
+  assert.equal(a.run('featureForms.inspect().rootId'),a.root.id);
+  const other=a.node('PAGE','Другая страница');other.appendChild(a.root);
+  assert.throws(()=>a.run('featureForms.inspect()'),/текущую страницу/);
+  a.page.selection=[a.components.button.createInstance()];
+  assert.throws(()=>a.run('featureForms.inspect()'),/INSTANCE/);
+});
 async function propose(app,p=plan(),mode='create',task='Создай форму заявки') {
   app.ctx.payload=p;await app.run(`featureForms.request({task:${JSON.stringify(task)},mode:${JSON.stringify(mode)}})`);
   const result=await app.run(`featureForms.review({requestId:testRequests.at(-1).id,raw:JSON.stringify(payload)})`);

@@ -3706,7 +3706,9 @@ async function findLibraryLightbox(size, diagnostics) {
 
 function getActiveForm(id) {
   const frame = id && pixso.getNodeById(id);
-  if (frame?.type !== 'FRAME' || frame.removed || frame.parent?.id !== pixso.currentPage.id) {
+  let page = frame;
+  while (page && page.id !== pixso.currentPage.id && page.type !== 'PAGE') page = page.parent;
+  if (frame?.type !== 'FRAME' || frame.removed || page?.id !== pixso.currentPage.id) {
     throw new Error('Поставьте LightBox на текущую страницу.');
   }
   return frame;
@@ -4642,9 +4644,11 @@ const featureForms = (() => {
   }
   function rootNode(id) {
     const selected = pixso.currentPage.selection || [];
-    const root = id ? pixso.getNodeById(id) : selected.length === 1 && selected[0].type === 'FRAME' ? selected[0] : activeFormId && pixso.getNodeById(activeFormId);
-    if(!root || root.type !== 'FRAME' || root.removed || root.parent?.id !== pixso.currentPage.id)throw new Error('Выберите один фрейм формы на текущей странице.');
-    return root;
+    if(!id && selected.length>1)throw new Error('Выделено несколько слоёв. Выберите один фрейм формы.');
+    const root = id ? pixso.getNodeById(id) : selected.length === 1 ? selected[0] : activeFormId && pixso.getNodeById(activeFormId);
+    if(!root)throw new Error('Выберите один фрейм формы на текущей странице.');
+    if(root.type!=='FRAME')throw new Error('Выбран «'+(root.name || '')+'» ('+root.type+'). Нужен фрейм FRAME, а не экземпляр компонента или группа.');
+    return getActiveForm(root.id);
   }
   function signature(root) { return layoutSignature(root); }
   function componentName(n) {return data(n,'triplex-component-name') || n.mainComponent?.parent?.type === 'COMPONENT_SET' && n.mainComponent.parent.name || n.mainComponent?.name || n.name || '';}
