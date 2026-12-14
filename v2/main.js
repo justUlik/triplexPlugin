@@ -4755,13 +4755,30 @@ const featureForms = (() => {
   }
   async function loadCatalog(root) {
     let assets=activeLibraryAssets;
-    if(!assets) {
+    if(!formCatalog(assets || []).length) {
       const entry=registry(root).find(e=>e.node.type==='INSTANCE' && e.node.mainComponent);
-      const component=entry?.node.mainComponent;
+      const component=activeLightboxComponent || entry?.node.mainComponent;
       if(typeof component?.getLibraryInfoAsync==='function' && typeof pixso.getLibraryByKeyAsync==='function') {
         const info=await component.getLibraryInfoAsync();if(info?.key)assets=(await pixso.getLibraryByKeyAsync(info.key))?.componentList;
       }
     }
+    if(!formCatalog(assets || []).length && typeof pixso.getLibraryListAsync==='function' && typeof pixso.getLibraryByKeyAsync==='function') {
+      const listed=await pixso.getLibraryListAsync();
+      const libraries=(Array.isArray(listed)?listed:[listed]).filter(item=>item?.key && item.subscribed!==false);
+      const candidates=[];
+      for(const library of libraries) {
+        const info=await pixso.getLibraryByKeyAsync(library.key);
+        const components=info?.componentList || [];
+        if(!formCatalog(components).length)continue;
+        const named=/triplex/i.test([library.name,library.libraryName,info.name].filter(Boolean).join(' '));
+        const lightbox=components.some(c=>/light[ _-]*box/i.test([c.name,c.containerName,...(c.categories || [])].filter(Boolean).join(' / ')));
+        if(named||lightbox||libraries.length===1)candidates.push({components,named});
+      }
+      const named=candidates.filter(c=>c.named),matches=named.length?named:candidates;
+      if(matches.length>1)throw new Error('Найдено несколько библиотек с компонентами формы. Поставьте LightBox через выбор размера в плагине, чтобы определить нужную библиотеку.');
+      if(matches.length===1)assets=matches[0].components;
+    }
+    if(formCatalog(assets || []).length)activeLibraryAssets=assets;
     const local=registry(root).filter(e=>e.node.type==='INSTANCE'&&e.node.mainComponent?.key).map(e=>({key:e.node.mainComponent.key,type:'COMPONENT',name:e.name}));
     const catalog=formCatalog([...(assets || []),...local]);
     if(!catalog.length)throw new Error('Нет доступных компонентов Triplex. Поставьте LightBox из библиотеки или выделите форму с подключёнными экземплярами.');

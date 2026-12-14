@@ -57,6 +57,15 @@ test('nested selected frame is accepted but another page and selected instance a
   a.page.selection=[a.components.button.createInstance()];
   assert.throws(()=>a.run('featureForms.inspect()'),/INSTANCE/);
 });
+test('empty form reloads the catalog from its placed LightBox or subscribed Triplex library',async()=>{
+  const a=fixture();
+  a.run(`activeLibraryAssets=[];activeLightboxComponent={getLibraryInfoAsync:async()=>({key:'triplex'})};pixso.getLibraryByKeyAsync=async()=>({componentList:assets})`);
+  await a.run(`featureForms.request({task:'Форма заявки',mode:'create'})`);
+  assert.ok(a.requests.at(-1).prompt.includes('TextField'));
+  a.run(`activeLibraryAssets=[];activeLightboxComponent=null;pixso.getLibraryListAsync=async()=>[{key:'triplex',name:'Triplex',subscribed:true}]`);
+  await a.run(`featureForms.request({task:'Ещё форма',mode:'create'})`);
+  assert.ok(a.requests.at(-1).prompt.includes('TextField'));
+});
 async function propose(app,p=plan(),mode='create',task='Создай форму заявки') {
   app.ctx.payload=p;await app.run(`featureForms.request({task:${JSON.stringify(task)},mode:${JSON.stringify(mode)}})`);
   const result=await app.run(`featureForms.review({requestId:testRequests.at(-1).id,raw:JSON.stringify(payload)})`);
