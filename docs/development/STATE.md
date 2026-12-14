@@ -2,6 +2,9 @@
 
 Обновлено: 2026-12-14.
 
+## Мост и mammoth, 14.12
+`node gigachat-bridge` без суффикса не находит файл. Пакет mammoth Node ищет от папки файла моста, а не от каталога, где выполнен npm ci. v2/gigachat-bridge.mjs теперь ищет mammoth и pdf-parse от файла и от текущего каталога вверх. Самодостаточный запуск: dist/gigachat-bridge, команда `node gigachat-bridge.mjs`.
+
 ## Откуда брать, 14.12
 Текущий плагин — `v2/`. В Pixso подключать `v2/manifest.json`. Перенос сборки — `dist/ChatToDesign-v2-2026-12-10-full.zip`. Для `pixso-triplex-test` на рабочем компьютере — `dist/test-project-dependencies.zip`: в проект попадает замена `package-lock.json`, затем `npm ci`. Корневые main/ui/manifest/bridge оставлены как прежняя версия 23.11. Из репозитория убраны архивы `ChatToDesign-17.11.4`–`17.11.8` и отслеживаемый `.DS_Store`. Из dist убраны распакованный дубль комплекта, второй lock, черновики сборки и пробный `node_modules`.
 

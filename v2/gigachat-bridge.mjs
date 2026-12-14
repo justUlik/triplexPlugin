@@ -1,9 +1,35 @@
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import mammoth from 'mammoth';
-import pdfParse from 'pdf-parse/lib/pdf-parse.js';
+
+function requireInstalled(specifier) {
+  const packageName = specifier.split('/')[0];
+  const starts = [dirname(fileURLToPath(import.meta.url)), process.cwd()];
+  const tried = [];
+  const seen = new Set();
+  for (const start of starts) {
+    let dir = start;
+    while (!seen.has(dir)) {
+      seen.add(dir);
+      tried.push(join(dir, 'node_modules', packageName));
+      try {
+        return createRequire(join(dir, 'package.json'))(specifier);
+      } catch (error) {
+        if (error?.code !== 'MODULE_NOT_FOUND' || !String(error.message).includes(packageName)) throw error;
+      }
+      const parent = dirname(dir);
+      if (parent === dir) break;
+      dir = parent;
+    }
+  }
+  throw new Error(`Не найден пакет ${packageName}. Искал:\n${tried.join('\n')}\nЗапускайте мост из папки dist/gigachat-bridge: node gigachat-bridge.mjs`);
+}
+
+const mammoth = requireInstalled('mammoth');
+const pdfParse = requireInstalled('pdf-parse/lib/pdf-parse.js');
 
 const host = '127.0.0.1';
 const port = 43127;

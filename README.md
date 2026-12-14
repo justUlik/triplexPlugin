@@ -4,7 +4,7 @@
 
 Текущий плагин — папка `v2`. В Pixso подключать `v2/manifest.json` (`ChatToDesign · v2`). Готовая сборка для переноса: `dist/ChatToDesign-v2-2026-12-10-full.zip`. Как запускать: `v2/README.md` и `v2/RELEASE.md`.
 
-На рабочем компьютере в проекте `pixso-triplex-test` меняется только `package-lock.json`. Его брать из `dist/test-project-dependencies.zip`, затем в каталоге проекта выполнить `npm ci`. Остальные файлы архива в проект не копировать: это скрипт, который подставляет lock снаружи.
+На рабочем компьютере мост запускается из папки `dist/gigachat-bridge`: скопируйте её целиком и в ней выполните `node gigachat-bridge.mjs`. Рядом уже лежат `mammoth` и `pdf-parse`. Команда `node gigachat-bridge` без `.mjs` файл не находит.
 
 Корневые `manifest.json`, `main.js`, `ui.html` и `gigachat-bridge.mjs` — прежняя версия 23.11. Ниже её прежняя инструкция.
 
