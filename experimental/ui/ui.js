@@ -115,7 +115,7 @@ function mountLabUI({document:doc=globalThis.document,window:win=globalThis.wind
   }
   function planPreview(plan){
     const lines=['Группы'];
-    for(const g of plan.groups)lines.push('• '+g.title);
+    for(const g of plan.groups)lines.push('• '+g.title+(g.component?' ['+g.component+']':''));
     lines.push('\nКомпоненты');
     for(const i of plan.items){lines.push('• '+i.label+' — '+i.component+(i.required===true?' (обязательное)':''));if(i.description)lines.push('  '+i.description);if(i.options?.length)lines.push('  Варианты: '+i.options.map(o=>o.label).join(', '));}
     if(plan.rules.length){lines.push('\nПравила');for(const r of plan.rules)lines.push('• '+r.text);}

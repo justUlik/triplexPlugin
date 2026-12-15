@@ -19,7 +19,8 @@ export function formInput(input){
   if(!Array.isArray(input.questions)||input.questions.length>256||input.questions.some(q=>!text(q)))bad('Неверные вопросы E2.');
   const knowledge=JSON.parse(readFileSync(new URL('./knowledge/triplex-components.json',import.meta.url),'utf8'));
   const componentNames=knowledge.components.map(c=>c.name);
-  const data={...input,mode:'semantic-plan',componentNames,libraryBound:false};
+  const componentGuidance=knowledge.components.filter(c=>['Island','StatusTracker','MarkerStatus'].includes(c.name)).map(({name,use,avoid})=>({name,use,avoid}));
+  const data={...input,mode:'semantic-plan',componentNames,componentGuidance,libraryBound:false};
   const context=Object.freeze({requirementIds:Object.freeze([...ids]),componentNames:Object.freeze(componentNames)});
   return {data,context};
 }
@@ -41,8 +42,9 @@ export function validateFormPlan(value,context){
     return true;
   };
   for(const g of value.groups){
-    if(!base(g,['id','title','parentId','requirementIds']))continue;
+    if(!base(g,['id','title','parentId','component','requirementIds']))continue;
     if(!text(g.title,3000)||!(g.parentId===null||text(g.parentId,128)))errors.push('Неверная группа '+g.id+'.');
+    if(g.component!==undefined&&g.component!=='Island')errors.push('Контейнер смысловой группы должен быть Island: '+g.id+'.');
     groups.set(g.id,g.parentId);
   }
   for(const i of value.items){

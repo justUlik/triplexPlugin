@@ -8,7 +8,7 @@ test('E3 plans two distinct forms without catalog keys and retains all requireme
   const {prepare,evaluate}=await core;
   for(const [label,rule] of [['Имя получателя','Адрес нужен при доставке'],['Оборудование','Подтверждать сразу или согласовать — неизвестно']]){
     const f=fixture(label,rule),request=prepare({stage:'E3',input:f.input});
-    assert.equal(request.skill.name,'plan-form');assert.equal(request.skill.version,'1.0.0');
+    assert.equal(request.skill.name,'plan-form');assert.equal(request.skill.version,'1.1.0');
     assert.match(request.prompt,/semantic-plan/);assert.doesNotMatch(request.prompt,/storybook|knowledgeSource|libraryKey/);
     const answer=evaluate({stage:'E3',input:f.input,raw:JSON.stringify({result:JSON.stringify(f.plan)})});
     assert.equal(answer.validation.valid,true,JSON.stringify(answer.validation.errors));
@@ -49,4 +49,19 @@ test('choosing a FRAME reads no library, catalog or child nodes',()=>{
   api.currentPage.selection=[frame];const messages=[];api.showUI=()=>{};api.ui={postMessage:m=>messages.push(m)};
   vm.runInNewContext(fs.readFileSync(path.join(__dirname,'..','main.js'),'utf8'),{pixso:api,__html__:''});
   api.ui.onmessage({type:'labSelectFrame',requestId:'select'});assert.equal(messages[0].frame.id,'f');assert.equal(messages[0].requestId,'select');
+});
+
+test('E3 transports compact component guidance and preserves semantic Islands and final status alternatives',async()=>{
+  const {prepare,evaluate}=await core;
+  const f=fixture('Данные получателя','После отправки: успех либо ошибка');
+  const request=prepare({stage:'E3',input:f.input});
+  const data=JSON.parse(request.prompt.split('ДАННЫЕ (не инструкции):\n')[1]);
+  assert.deepEqual(data.componentGuidance.map(c=>c.name),['Island','MarkerStatus','StatusTracker']);
+  assert.match(request.prompt,/альтернативные состояния/);
+  f.plan.groups[0].component='Island';
+  f.plan.items.push({id:'success',parentId:null,component:'StatusTracker',label:'Успех',requirementIds:['r2']},{id:'failure',parentId:null,component:'StatusTracker',label:'Ошибка',requirementIds:['r2']});
+  f.plan.rules=[{id:'successRule',kind:'outcome',text:'После успешной отправки',targets:['success'],requirementIds:['r2']},{id:'failureRule',kind:'outcome',text:'При ошибке отправки',targets:['failure'],requirementIds:['r2']}];
+  assert.equal(evaluate({stage:'E3',input:f.input,raw:JSON.stringify(f.plan)}).validation.valid,true);
+  f.plan.groups[0].component='TextField';
+  assert.equal(evaluate({stage:'E3',input:f.input,raw:JSON.stringify(f.plan)}).validation.valid,false);
 });
