@@ -8,16 +8,17 @@
 
 Требуются Node.js, установленный и авторизованный GigaCode CLI в PATH терминала, Pixso и подключённая библиотека Triplex для E1. Node-зависимостей у лаборатории нет.
 
-Из корня репозитория:
+Из папки `experimental`:
 
 ```sh
-node scripts/build-experimental.mjs
-node experimental/bridge.mjs
+npm install
+npm run build
+node bridge.mjs
 ```
 
-В Pixso подключить `experimental/manifest.json` как отдельный локальный плагин **ChatToDesign · лаборатория**. Его ID — `triplex-screen-builder-experimental-local`. Вставить код подключения из терминала. Мост использует `127.0.0.1:43128`, основная v2 — порт 43127. Не подключать код от другого моста.
+В Pixso подключить `experimental/manifest.json` как отдельный локальный плагин **ChatToDesign · лаборатория**. Его ID — `triplex-screen-builder-experimental-local`. Интерфейс берётся из `ui/ui.html`. Вставить код подключения из терминала. Мост использует `127.0.0.1:43128`, основная v2 — порт 43127. Не подключать код от другого моста.
 
-Для переноса на рабочий компьютер достаточно целиком папки `experimental/` после сборки. UI уже содержит встроенный ui.js; во время работы Pixso сборщик не нужен. При изменении ui.js снова выполнить сборку. Skills/core/bridge/cli-runtime/cli-profile должны оставаться рядом с manifest, main и UI.
+Для переноса на рабочий компьютер достаточно целиком папки `experimental/` после `npm run build`. Сборка вшивает React и `ui/app.css` в `ui/ui.html`; во время работы Pixso сборщик и `node_modules` не нужны. При изменении `ui/App.jsx`, `ui/app.css` или `ui/ui.js` снова выполнить `npm run build`. Skills, core, bridge, cli-runtime и cli-profile остаются рядом с manifest и main.
 
 ## Локальный профиль CLI X02
 
@@ -69,13 +70,15 @@ E2 возвращает `{requirements:[{id,kind,text,sourceRefs:["brief"]}],que
 ## Проверки разработки
 
 ```sh
-node --test tests/experimental-core.test.cjs tests/experimental-plugin.test.cjs
-node scripts/build-experimental.mjs --check
-node --check experimental/main.js
-node --check experimental/ui.js
-node --check experimental/core.mjs
-node --check experimental/bridge.mjs
+npm test
+npm run build:check
+node --check main.js
+node --check ui/ui.js
+node --check core.mjs
+node --check bridge.mjs
 ```
+
+Команды выполняются из папки `experimental`.
 
 Backend проверяется через HTTP handlers без сокета и подставной CLI. Pixso и UI — через read-only/DOM-заглушки, которые не подтверждают настоящий browser/Pixso. Базовые регрессии проекта и UI smoke — по AGENTS.md. Фактический статус реальных проверок хранится в STATE.md.
 

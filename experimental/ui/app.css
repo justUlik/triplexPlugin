@@ -1,0 +1,18 @@
+body{font:14px/1.5 system-ui,sans-serif;margin:24px;color:#20242a;background:#fafbfc}
+h1{font-size:23px}
+h2{font-size:17px;margin-top:0}
+section,details{background:white;border:1px solid #d5dbe1;border-radius:10px;padding:16px;margin:16px 0}
+label{display:block;margin:10px 0}
+input,textarea,button{box-sizing:border-box;font:inherit}
+input,textarea{width:100%;border:1px solid #aeb8c2;border-radius:6px;padding:9px}
+textarea{min-height:110px;resize:vertical}
+button{padding:9px 13px;border:1px solid #bec9d2;border-radius:7px;background:white;margin:4px 4px 4px 0;cursor:pointer}
+button.primary{color:white;background:#087647;border-color:#087647}
+button:disabled{opacity:.45;cursor:default}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:300px;overflow:auto;background:#f3f5f7;padding:12px}
+.hint{color:#566473;font-size:12px}
+.error{color:#b31c2f}
+.accepted{color:#087647}
+#notice{white-space:pre-wrap}
+summary{cursor:pointer}
+textarea.code{font:12px/1.5 ui-monospace,monospace}

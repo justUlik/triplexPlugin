@@ -1,8 +1,22 @@
-(() => {
-  const $ = id => document.getElementById(id);
-  const base = 'http://127.0.0.1:43128';
+let labMountSequence=0;
+const mountedDocuments=new WeakMap();
+function mountLabUI({document:doc=globalThis.document,window:win=globalThis.window,fetch:fetchFn=globalThis.fetch,bridgeUrl='http://127.0.0.1:43128'}={}) {
+  if(!doc||!win)throw new Error('mountLabUI requires a mounted document and window.');
+  mountedDocuments.get(doc)?.();
+  const $ = id => doc.getElementById(id);
+  const base = bridgeUrl;
+  const mountId=++labMountSequence;
+  const timers=new Set(),controllers=new Set(),urls=new Set(),handlers=[];
+  let disposed=false;
+  const schedule=(callback,delay)=>{const id=setTimeout(()=>{timers.delete(id);if(!disposed)callback();},delay);timers.add(id);return id;};
+  const cancelTimer=id=>{clearTimeout(id);timers.delete(id);};
+  const bind=(id,event,handler)=>{const target=$(id),key='on'+event,previous=target[key];target[key]=handler;handlers.push(()=>{if(target[key]===handler)target[key]=previous;});};
   const state = {busy:false,accepted:[false,false,false],valid:[false,false,false],evidence:[null,null,null],records:[],pending:null,sequence:0,recordSequence:0};
   let inspectionTimer;
+  $('status0').textContent='Ещё не проверено.';
+  $('status1').textContent='Сначала примите E0.';
+  $('status2').textContent='Сначала примите E1.';
+  $('notice').textContent='';$('promptTitle').textContent='Prompt';
   const show = (message,error=false) => { $('notice').textContent=message;$('notice').className=error?'error':''; };
   function controls() {
     for (const id of ['health','prepare0','run0','replay','export','token','task','raw','replayStage','review']) $(id).disabled=state.busy;
@@ -33,67 +47,83 @@
   }
   async function call(path,body) {
     if(!$('token').value.trim())throw new Error('Введите код подключения экспериментального моста.');
-    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),330000);
+    const controller=new AbortController(),timer=schedule(()=>controller.abort(),330000);
+    controllers.add(controller);
     try {
-      const response=await fetch(base+path,{method:'POST',redirect:'error',headers:{'Content-Type':'application/json',Authorization:'Bearer '+$('token').value.trim()},body:JSON.stringify(body),signal:controller.signal});
+      const response=await fetchFn(base+path,{method:'POST',redirect:'error',headers:{'Content-Type':'application/json',Authorization:'Bearer '+$('token').value.trim()},body:JSON.stringify(body),signal:controller.signal});
       const data=await response.json();
       if(!response.ok){const error=new Error(data.error||'Ошибка моста: '+response.status);error.diagnostics=data;throw error;}
       return data;
     } catch(error) {if(error.name==='AbortError')throw new Error('Истекло ожидание 330 секунд. Проверьте терминал моста.');throw error;}
-    finally {clearTimeout(timer);}
+    finally {cancelTimer(timer);controllers.delete(controller);}
   }
   function payload(stage) {return {stage,input:stage==='E2'?{text:$('task').value.trim()}: {}};}
   async function action(stage,path) {
-    if(state.busy)return;
+    if(disposed||state.busy)return;
     if(stage==='E2'&&!state.accepted[1])return;
     const index=stage==='E0'?0:2;
     invalidate(index);state.busy=true;controls();show(path==='/run'?'Ожидаем GigaCode. Автоматического повтора нет.':'Обрабатываем…');
     try {
       const data=await call(path,{...payload(stage),...(path==='/replay'?{raw:$('raw').value}:{})});
+      if(disposed)return;
       const evidence=record({...data,source:path==='/replay'?'replay':path==='/run'?'cli':'prepare',input:payload(stage).input,at:new Date().toISOString()});
       state.valid[index]=path==='/run'&&data.validation?.valid===true;
       if(state.valid[index])state.evidence[index]=evidence;
       $('status'+index).textContent=path==='/prepare'?'Запрос подготовлен, CLI ещё не вызывался.':path==='/replay'?'Повторная проверка не заменяет приёмку реального вызова.':state.valid[index]?'Структура ответа корректна. Требуется ваша ручная сверка.':'Ответ не прошёл проверку — смотрите диагностику.';
       show(path==='/prepare'?'Показан запрос с одним выбранным skill.':'Результат доступен в диагностике.');
-    }catch(error){record({...error.diagnostics,stage,source:path,error:error.message,at:new Date().toISOString()});show(error.message,true);}
-    finally{state.busy=false;controls();}
+    }catch(error){if(disposed)return;record({...error.diagnostics,stage,source:path,error:error.message,at:new Date().toISOString()});show(error.message,true);}
+    finally{if(!disposed){state.busy=false;controls();}}
   }
-  $('health').onclick=async()=>{
-    if(state.busy)return;state.busy=true;controls();
-    try{const data=await call('/health',{});record({stage:'E0',source:'health',health:data,at:new Date().toISOString()});show('Мост отвечает. Теперь отдельно проверьте вызов GigaCode.');}
-    catch(error){invalidate(0);show(error.message,true);}finally{state.busy=false;controls();}
-  };
-  for(const [id,stage,path] of [['prepare0','E0','/prepare'],['run0','E0','/run'],['prepare2','E2','/prepare'],['run2','E2','/run']])$(id).onclick=()=>action(stage,path);
-  $('replay').onclick=()=>action($('replayStage').value,'/replay');
-  $('inspect').onclick=()=>{
-    if(state.busy||!state.accepted[0])return;
-    invalidate(1);state.busy=true;const requestId=++state.sequence;state.pending=requestId;controls();show('Читаем Pixso без вызова модели…');
-    inspectionTimer=setTimeout(()=>{if(state.pending!==requestId)return;state.pending=null;state.busy=false;controls();show('Pixso не ответил за 30 секунд. Повторите чтение.',true);},30000);
-    parent.postMessage({pluginMessage:{type:'labInspect',requestId}},'*');
-  };
-  window.addEventListener('message',event=>{
-    if(event.source&&event.source!==parent)return;
+  bind('health','click',async()=>{
+    if(disposed||state.busy)return;state.busy=true;controls();
+    try{const data=await call('/health',{});if(disposed)return;record({stage:'E0',source:'health',health:data,at:new Date().toISOString()});show('Мост отвечает. Теперь отдельно проверьте вызов GigaCode.');}
+    catch(error){if(disposed)return;invalidate(0);show(error.message,true);}finally{if(!disposed){state.busy=false;controls();}}
+  });
+  for(const [id,stage,path] of [['prepare0','E0','/prepare'],['run0','E0','/run'],['prepare2','E2','/prepare'],['run2','E2','/run']])bind(id,'click',()=>action(stage,path));
+  bind('replay','click',()=>action($('replayStage').value,'/replay'));
+  bind('inspect','click',()=>{
+    if(disposed||state.busy||!state.accepted[0])return;
+    invalidate(1);state.busy=true;const requestId='lab-'+mountId+'-'+(++state.sequence);state.pending=requestId;controls();show('Читаем Pixso без вызова модели…');
+    inspectionTimer=schedule(()=>{if(state.pending!==requestId)return;state.pending=null;state.busy=false;controls();show('Pixso не ответил за 30 секунд. Повторите чтение.',true);},30000);
+    win.parent.postMessage({pluginMessage:{type:'labInspect',requestId}},'*');
+  });
+  const onMessage=event=>{
+    if(disposed||event.source&&event.source!==win.parent)return;
     const data=event.data?.pluginMessage;
     if(data?.type!=='labInspection'||data.requestId!==state.pending)return;
-    clearTimeout(inspectionTimer);state.pending=null;state.busy=false;
+    cancelTimer(inspectionTimer);state.pending=null;state.busy=false;
     if(data.error){record({stage:'E1',source:'pixso',error:data.error});show(data.error,true);}
     else {state.valid[1]=true;state.evidence[1]=record({stage:'E1',source:'pixso',inspection:data.result,at:new Date().toISOString()});$('status1').textContent='Данные прочитаны. Сверьте с выбранным фреймом и библиотекой.';show('E1 не изменял холст.');}
     controls();
-  });
-  for(let i=0;i<3;i++)$('accept'+i).onclick=()=>{
-    if(!state.valid[i]||state.busy||(i>0&&!state.accepted[i-1]))return;
+  };
+  win.addEventListener('message',onMessage);
+  for(let i=0;i<3;i++)bind('accept'+i,'click',()=>{
+    if(disposed||!state.valid[i]||state.busy||(i>0&&!state.accepted[i-1]))return;
     if(i===2&&!$('review').value.trim()){show('Запишите результат ручной сверки требований.',true);return;}
     state.accepted[i]=true;$('status'+i).textContent='Принято вручную для текущего теста.';
     state.records.push({stage:'E'+i,source:'manual-acceptance',evidence:state.evidence[i],at:new Date().toISOString(),...(i===2?{text:$('task').value.trim(),review:$('review').value.trim()}: {})});
     if(state.records.length>20)state.records.shift();
     controls();show(i===2?'Текущая задача принята. Для другого примера измените текст и повторите E2.':'Этап принят. Следующий доступен для проверки.');
-  };
-  $('token').oninput=()=>invalidate(0);
-  $('task').oninput=()=>{invalidate(2);$('review').value='';};
-  $('review').oninput=()=>{state.accepted[2]=false;controls();};
-  $('export').onclick=()=>{
+  });
+  bind('token','input',()=>invalidate(0));
+  bind('task','input',()=>{invalidate(2);$('review').value='';});
+  bind('review','input',()=>{state.accepted[2]=false;controls();});
+  bind('export','click',()=>{
     const blob=new Blob([JSON.stringify({version:1,records:state.records},null,2)],{type:'application/json'});
-    const url=URL.createObjectURL(blob),anchor=document.createElement('a');anchor.href=url;anchor.download='chattodesign-lab-diagnostics.json';anchor.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
-  };
+    const url=URL.createObjectURL(blob),anchor=doc.createElement('a');urls.add(url);anchor.href=url;anchor.download='chattodesign-lab-diagnostics.json';anchor.click();schedule(()=>{URL.revokeObjectURL(url);urls.delete(url);},1000);
+  });
   controls();
-})();
+  function dispose() {
+    if(disposed)return;
+    disposed=true;state.pending=null;
+    win.removeEventListener('message',onMessage);
+    for(const cleanup of handlers)cleanup();
+    for(const controller of controllers)controller.abort();controllers.clear();
+    for(const timer of timers)clearTimeout(timer);timers.clear();
+    for(const url of urls)URL.revokeObjectURL(url);urls.clear();
+    if(mountedDocuments.get(doc)===dispose)mountedDocuments.delete(doc);
+  }
+  mountedDocuments.set(doc,dispose);
+  return dispose;
+}
+if(typeof module!=='undefined')module.exports={mountLabUI};
