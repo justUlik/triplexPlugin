@@ -19,7 +19,9 @@ export default function App() {
     </section>
     <section><h2>E1 · Чтение Pixso и каталога</h2>
       <p>Выделите один FRAME и подключите Triplex. Читаем узлы, тексты и доступные свойства экземпляров. Модель не вызывается.</p>
-      <label id="libraryChoice" hidden>Библиотека компонентов для E1<select id="library" defaultValue=""><option value="">Определить автоматически</option></select></label>
+      <button id="loadLibraries">Загрузить библиотеки</button>
+      <p id="libraryStatus" role="status" aria-live="polite" />
+      <label id="libraryChoice">Библиотека компонентов для E1<select id="library" defaultValue=""><option value="">Библиотеки ещё не загружены</option></select></label>
       <button id="inspect">Прочитать выделенный фрейм</button><p id="status1" /><button id="accept1">Я сверила с Pixso — принять E1</button>
     </section>
     <section><h2>E2 · Понимание короткой задачи</h2>

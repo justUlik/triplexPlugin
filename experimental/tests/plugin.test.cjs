@@ -58,7 +58,7 @@ function uiFixture(){
   const input=(id,value)=>{elements[id].value=value;elements[id].oninput?.();};
   const receive=data=>listeners.message({source:parent,data:{pluginMessage:data}});
   const change=(id,value)=>{elements[id].value=value;elements[id].onchange?.();};
-  return{elements,calls,sent,queue,click,input,change,receive,remount:mount};
+  return{elements,calls,sent,queue,click,input,change,receive,remount:mount,expireTimers(){for(const callback of [...timers.values()])callback();timers.clear();}};
 }
 function answer(stage,valid=true){return{stage,prompt:'SKILL '+stage,skill:{name:'test',version:'1.0.0',hash:'abc'},raw:stage==='E0'?' {"ok":true}':'{"requirements":[],"questions":[]}',validation:{valid,errors:valid?[]:['bad']},metrics:{cliCalled:true}};}
 async function pass0(ui){ui.input('token','secret');ui.queue.push({data:answer('E0')});await ui.click('run0');await ui.click('accept0');}
@@ -115,4 +115,26 @@ test('remount drops the previous controller and ignores its Pixso reply',async()
   ui.receive({type:'labInspection',requestId:stale,result:{readOnly:true,frame:{id:'f'}}});
   assert.equal(ui.elements.accept1.disabled,true);
   assert.equal(ui.elements.status1.textContent,'Сначала примите E0.');
+});
+
+test('a missing list in inspection error triggers a separate library request and supports JSON-only replies',async()=>{
+  const ui=uiFixture();await pass0(ui);await ui.click('inspect');
+  ui.receive({type:'labInspection',requestId:ui.sent.at(-1).requestId,error:'Неоднозначная библиотека'});
+  const request=ui.sent.at(-1);assert.equal(request.type,'labListLibraries');
+  assert.equal(ui.elements.inspect.disabled,true);assert.match(ui.elements.status1.textContent,/Неоднозначная/);
+  ui.receive({type:'labLibraries',requestId:request.requestId,runtimeRevision:'libraries-v2',librariesJson:JSON.stringify([{key:'components',name:'1 components'}])});
+  assert.equal(ui.elements.library.children[1].textContent,'1 components');assert.equal(ui.elements.library.disabled,false);
+  assert.match(ui.elements.libraryStatus.textContent,/Получено библиотек: 1/);
+  assert.equal(ui.elements.inspect.disabled,false);assert.equal(ui.elements.accept1.disabled,true);
+});
+
+test('library loading failure and old main timeout are visible and do not leave a fake automatic-only choice',async()=>{
+  const ui=uiFixture();await pass0(ui);await ui.click('loadLibraries');const stale=ui.sent.at(-1).requestId;
+  ui.expireTimers();assert.match(ui.elements.libraryStatus.textContent,/main.js не ответил/);
+  assert.equal(ui.elements.library.disabled,true);assert.equal(ui.elements.loadLibraries.disabled,false);
+  ui.receive({type:'labLibraries',requestId:stale,libraries:[{key:'late',name:'Late'}]});assert.equal(ui.elements.library.disabled,true);
+  await ui.click('loadLibraries');ui.receive({type:'labLibraries',requestId:ui.sent.at(-1).requestId,librariesJson:'broken'});
+  assert.match(ui.elements.libraryStatus.textContent,/не содержит списка/);assert.equal(ui.elements.library.disabled,true);
+  await ui.click('loadLibraries');ui.receive({type:'labLibraries',requestId:ui.sent.at(-1).requestId,libraries:[],runtimeRevision:'libraries-v2'});
+  assert.match(ui.elements.libraryStatus.textContent,/пустой список/);assert.equal(ui.elements.library.disabled,true);
 });

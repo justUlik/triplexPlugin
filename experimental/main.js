@@ -1138,6 +1138,17 @@ const labTriplexKnowledge = {
 
 // Independent, read-only Pixso surface. No canvas/storage mutation in E0–E2.
 function labText(value, max = 500) { return typeof value === 'string' ? value.slice(0, max) : ''; }
+const labLibraryProtocol='libraries-v2';
+async function labLibraries(api,diagnostics){
+  if(typeof api.getLibraryListAsync!=='function')throw new Error('Pixso API не предоставляет чтение подключённых библиотек.');
+  const listed=await api.getLibraryListAsync();
+  const entries=Array.isArray(listed)?listed:[listed];
+  const libraries=[...new Map(entries
+    .filter(item=>item?.subscribed&&typeof item.key==='string'&&item.key.trim())
+    .map(item=>[item.key,{key:item.key,name:labText(item.name)||item.key}])).values()];
+  if(diagnostics)Object.assign(diagnostics,{responseType:Array.isArray(listed)?'array':typeof listed,listedCount:entries.filter(Boolean).length,subscribedCount:entries.filter(item=>item?.subscribed).length,usableCount:libraries.length});
+  return libraries;
+}
 function labKnowledge(name){
   const normalize=value=>String(value||'').trim().toLowerCase().replace(/[\s_-]+/g,'');
   const wanted=normalize(name);
@@ -1197,10 +1208,7 @@ async function labInspect(api, {libraryKey} = {}) {
   }
   visit(root, null, 0);
   if (typeof api.getLibraryListAsync !== 'function' || typeof api.getLibraryByKeyAsync !== 'function') throw new Error('Pixso API не предоставляет чтение подключённых библиотек.');
-  const listed = await api.getLibraryListAsync();
-  const libraries = [...new Map((Array.isArray(listed) ? listed : [listed])
-    .filter(item => item?.subscribed && typeof item.key === 'string' && item.key.trim())
-    .map(item => [item.key,{key:item.key,name:labText(item.name) || item.key}])).values()];
+  const libraries=await labLibraries(api);
   const libraryError = (message,code) => {
     const error = new Error(message);
     error.code=code;error.libraries=libraries.map(item=>({...item}));
@@ -1267,12 +1275,17 @@ if (typeof pixso !== 'undefined') {
   pixso.showUI(__html__, {width:620,height:900,title:'ChatToDesign · лаборатория E0–E2'});
   let labBusy = false;
   pixso.ui.onmessage = async message => {
+    if(message?.type==='labListLibraries'){
+      try{const diagnostics={};const libraries=await labLibraries(pixso,diagnostics);pixso.ui.postMessage({type:'labLibraries',requestId:message.requestId,runtimeRevision:labLibraryProtocol,libraries,librariesJson:JSON.stringify(libraries),libraryDiagnostics:diagnostics});}
+      catch(error){pixso.ui.postMessage({type:'labLibraries',requestId:message.requestId,runtimeRevision:labLibraryProtocol,error:error.message});}
+      return;
+    }
     if (message?.type !== 'labInspect') return;
     if (labBusy) return;
     labBusy = true;
-    try { pixso.ui.postMessage({type:'labInspection',requestId:message.requestId,result:await labInspect(pixso,{libraryKey:message.libraryKey})}); }
-    catch (error) { pixso.ui.postMessage({type:'labInspection',requestId:message.requestId,error:error.message,...(typeof error.code==='string'?{code:error.code}:{}),...(Array.isArray(error.libraries)?{libraries:error.libraries}:{})}); }
+    try { const result=await labInspect(pixso,{libraryKey:message.libraryKey});pixso.ui.postMessage({type:'labInspection',requestId:message.requestId,runtimeRevision:labLibraryProtocol,result,librariesJson:JSON.stringify(result.libraries)}); }
+    catch (error) { pixso.ui.postMessage({type:'labInspection',requestId:message.requestId,runtimeRevision:labLibraryProtocol,error:error.message,...(typeof error.code==='string'?{code:error.code}:{}),...(Array.isArray(error.libraries)?{libraries:error.libraries,librariesJson:JSON.stringify(error.libraries)}:{})}); }
     finally { labBusy = false; }
   };
 }
-if (typeof module !== 'undefined') module.exports = {labCatalog,labInspect};
+if (typeof module !== 'undefined') module.exports = {labCatalog,labInspect,labLibraries};

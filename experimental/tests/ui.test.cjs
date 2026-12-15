@@ -3,6 +3,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
 const {JSDOM,VirtualConsole}=require('jsdom');
+const vm=require('node:vm');
 const {mountLabUI}=require('../ui/ui.js');
 const root=path.join(__dirname,'..');
 const bridge=import('../bridge.mjs');
@@ -124,4 +125,27 @@ test('successful automatic library selection also exposes a manual override',asy
   assert.match(ui.$('status1').textContent,/Components/);assert.equal(ui.$('accept1').disabled,false);
   ui.$('library').value='icons';ui.$('library').dispatchEvent(new ui.win.Event('change',{bubbles:true}));
   assert.equal(ui.$('accept1').disabled,true);assert.equal(ui.$('inspect').disabled,false);assert.match(ui.$('status0').textContent,/Принято/);
+});
+
+test('real main lists libraries without a FRAME and the rendered UI selects them through JSON-only transport',async t=>{
+  const ui=await rendered();t.after(()=>ui.dom.window.close());assert.equal(ui.$('loadLibraries').disabled,false);
+  const libraries=[{key:'components',name:'1 components',subscribed:true},{key:'icons',name:'3 icons',subscribed:true}];
+  const catalogReads=[];
+  const pixso={currentPage:{selection:[]},showUI(){},getLibraryListAsync:async()=>libraries,getLibraryByKeyAsync:async key=>{
+    catalogReads.push(key);assert.equal(key,'components');return{componentList:[{key:'field',name:'TextField'}]};
+  },ui:{postMessage(data){
+    // Exercise JSON compatibility when the transport does not retain array fields.
+    const wire=JSON.parse(JSON.stringify(data));delete wire.libraries;if(wire.result)delete wire.result.libraries;
+    ui.win.dispatchEvent(new ui.win.MessageEvent('message',{source:ui.win.parent,data:{pluginMessage:JSON.stringify(wire)}}));
+  }}};
+  vm.runInNewContext(fs.readFileSync(path.join(root,'main.js'),'utf8'),{pixso,__html__:'',module:{exports:{}}});
+  const errors=[];ui.win.postMessage=packet=>{Promise.resolve(pixso.ui.onmessage(packet.pluginMessage)).catch(error=>errors.push(error.message));};
+  ui.$('loadLibraries').click();await until(()=>ui.$('library').options.length===3);
+  assert.match(ui.$('libraryStatus').textContent,/Получено библиотек: 2/);assert.match(ui.$('libraryStatus').textContent,/main: libraries-v2/);
+  assert.deepEqual(catalogReads,[]);assert.equal(ui.runnerCalls,0);assert.equal(ui.$('inspect').disabled,true);
+  ui.$('library').value='components';ui.$('library').dispatchEvent(new ui.win.Event('change',{bubbles:true}));
+  await pass0(ui);
+  pixso.currentPage.selection=[{id:'frame',type:'FRAME',name:'Form',children:[]}];ui.$('inspect').click();
+  await until(()=>!ui.$('accept1').disabled);
+  assert.deepEqual(catalogReads,['components']);assert.match(ui.$('status1').textContent,/1 components/);assert.deepEqual(errors,[]);
 });

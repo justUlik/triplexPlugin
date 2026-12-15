@@ -147,3 +147,11 @@ test('partial owner metadata cannot silently choose icons and successful auto re
   assert.equal(result.catalog.key,'components');assert.equal(result.librarySelection.method,'instance-library');
   assert.deepEqual(result.libraries,reportedLibraries.map(({key,name})=>({key,name})));
 });
+
+test('library listing is independent of selection/catalog APIs and reports filtered metadata counts',async()=>{
+  const {labLibraries}=require('../main.js');const diagnostics={};
+  const list=await labLibraries({getLibraryListAsync:async()=>[{key:'components',name:'Components',subscribed:true},{key:'off',name:'Off',subscribed:false},{name:'No key',subscribed:true}]},diagnostics);
+  assert.deepEqual(list,[{key:'components',name:'Components'}]);
+  assert.deepEqual(diagnostics,{responseType:'array',listedCount:3,subscribedCount:2,usableCount:1});
+  await assert.rejects(labLibraries({}),/API/);
+});

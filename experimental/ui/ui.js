@@ -11,21 +11,25 @@ function mountLabUI({document:doc=globalThis.document,window:win=globalThis.wind
   const schedule=(callback,delay)=>{const id=setTimeout(()=>{timers.delete(id);if(!disposed)callback();},delay);timers.add(id);return id;};
   const cancelTimer=id=>{clearTimeout(id);timers.delete(id);};
   const bind=(id,event,handler)=>{const target=$(id),key='on'+event,previous=target[key];target[key]=handler;handlers.push(()=>{if(target[key]===handler)target[key]=previous;});};
-  const state = {busy:false,accepted:[false,false,false],valid:[false,false,false],evidence:[null,null,null],records:[],pending:null,pendingLibrary:null,sequence:0,recordSequence:0};
+  const state = {busy:false,accepted:[false,false,false],valid:[false,false,false],evidence:[null,null,null],records:[],pending:null,pendingLibrary:null,libraryRequest:null,libraryCount:0,sequence:0,recordSequence:0};
+  const uiLibraryProtocol='libraries-v2';
+  let libraryTimer;
   let inspectionTimer;
   $('status0').textContent='Ещё не проверено.';
   $('connectionStatus').textContent='Связь с мостом ещё не проверена.';
   $('prompt0Preview').hidden=true;$('prompt0Text').textContent='';
   $('status1').textContent='Сначала примите E0.';
+  $('libraryStatus').textContent='Нажмите «Загрузить библиотеки». Это чтение Pixso без FRAME и GigaCode. UI: '+uiLibraryProtocol+'.';
   $('status2').textContent='Сначала примите E1.';
   $('notice').textContent='';$('promptTitle').textContent='Prompt';
   const show = (message,error=false) => { $('notice').textContent=message;$('notice').className=error?'error':''; };
   function controls() {
     for (const id of ['health','prepare0','run0','replay','export','token','task','raw','replayStage','review']) $(id).disabled=state.busy;
-    $('inspect').disabled=state.busy||!state.accepted[0];
-    $('library').disabled=state.busy||!state.accepted[0];
-    $('prepare2').disabled=$('run2').disabled=state.busy||!state.accepted[1]||!$('task').value.trim();
-    for (let i=0;i<3;i++) $('accept'+i).disabled=state.busy||!state.valid[i]||state.accepted[i]||(i>0&&!state.accepted[i-1]);
+    $('inspect').disabled=state.busy||Boolean(state.libraryRequest)||!state.accepted[0];
+    $('library').disabled=state.busy||Boolean(state.libraryRequest)||state.libraryCount===0;
+    $('loadLibraries').disabled=state.busy||Boolean(state.libraryRequest);
+    $('prepare2').disabled=$('run2').disabled=state.busy||Boolean(state.libraryRequest)||!state.accepted[1]||!$('task').value.trim();
+    for (let i=0;i<3;i++) $('accept'+i).disabled=state.busy||(i>0&&Boolean(state.libraryRequest))||!state.valid[i]||state.accepted[i]||(i>0&&!state.accepted[i-1]);
     $('export').disabled=state.busy||!state.records.length;
   }
   function invalidate(from) {
@@ -40,11 +44,36 @@ function mountLabUI({document:doc=globalThis.document,window:win=globalThis.wind
     const choices=new Map();
     for(const item of items)if(item&&typeof item.key==='string'&&item.key.trim())choices.set(item.key,typeof item.name==='string'&&item.name.trim()?item.name:item.key);
     const counts=new Map();for(const name of choices.values())counts.set(name,(counts.get(name)||0)+1);
-    const auto=doc.createElement('option');auto.value='';auto.textContent='Определить автоматически';
+    const auto=doc.createElement('option');auto.value='';auto.textContent=choices.size?'Определить автоматически':'Pixso вернул пустой список';
     const options=[auto];
     for(const [key,name] of choices){const option=doc.createElement('option');option.value=key;option.textContent=counts.get(name)>1?name+' ('+key+')':name;options.push(option);}
     $('library').replaceChildren(...options);$('library').value=choices.has(current)?current:'';
-    $('libraryChoice').hidden=choices.size===0;
+    $('libraryChoice').hidden=false;state.libraryCount=choices.size;
+    if(current&&$('library').value!==current)invalidate(1);
+    return choices.size;
+  }
+  function libraryData(data){
+    if(Array.isArray(data?.libraries))return data.libraries;
+    if(typeof data?.librariesJson==='string'){try{const parsed=JSON.parse(data.librariesJson);if(Array.isArray(parsed))return parsed;}catch{}}
+    return null;
+  }
+  function libraryLoaded(items,runtimeRevision,diagnostics){
+    const count=libraryOptions(items);
+    $('libraryStatus').textContent=(count?'Получено библиотек: '+count+'. Выберите нужную в списке.':'Pixso вернул пустой список подключённых библиотек.')+' UI: '+uiLibraryProtocol+'; main: '+(runtimeRevision||'версия не передана')+'.';
+    if(!count&&diagnostics)$('libraryStatus').textContent+=' В ответе API записей: '+diagnostics.listedCount+', подключённых: '+diagnostics.subscribedCount+', с доступным ключом: '+diagnostics.usableCount+'.';
+    $('libraryStatus').className=count?'':'error';
+    controls();
+  }
+  function requestLibraries(){
+    if(disposed||state.busy||state.libraryRequest)return;
+    invalidate(1);const requestId='libraries-'+mountId+'-'+(++state.sequence);state.libraryRequest=requestId;
+    if(!state.accepted[0])$('status1').textContent='Список библиотек можно проверить отдельно. Для чтения фрейма сначала примите E0.';
+    $('libraryStatus').textContent='Запрашиваю список библиотек у main.js…';$('libraryStatus').className='';controls();
+    libraryTimer=schedule(()=>{
+      if(state.libraryRequest!==requestId)return;state.libraryRequest=null;
+      $('libraryStatus').textContent='main.js не ответил на запрос списка за 10 секунд. UI: '+uiLibraryProtocol+'. Проверьте, что загружены main.js и интерфейс из одной сборки.';$('libraryStatus').className='error';controls();
+    },10000);
+    win.parent.postMessage({pluginMessage:{type:'labListLibraries',requestId}},'*');
   }
   function record(data) {
     // Only explicit diagnostics; never include connection settings or HTTP headers.
@@ -57,8 +86,8 @@ function mountLabUI({document:doc=globalThis.document,window:win=globalThis.wind
     }
     $('promptTitle').textContent=data.source==='replay'?'Текущий контекст проверки — не исходный запрос CLI':data.source==='prepare'?'Подготовленный запрос':data.source==='cli'?'Фактически отправленный запрос':'Prompt';
     $('raw').value=typeof data.raw==='string'?data.raw:'';
-    $('identity').textContent=JSON.stringify({stage:data.stage,source:data.source,contextSource:data.contextSource,skill:data.skill,metrics:data.metrics});
-    $('result').textContent=JSON.stringify(data.validation||data.inspection||data.health||data.error,null,2);
+    $('identity').textContent=JSON.stringify({stage:data.stage,source:data.source,contextSource:data.contextSource,runtimeRevision:data.runtimeRevision,skill:data.skill,metrics:data.metrics});
+    $('result').textContent=JSON.stringify(data.validation||data.inspection||data.health||data.error||(data.libraries?{libraries:data.libraries,libraryDiagnostics:data.libraryDiagnostics}:undefined),null,2);
     if(['E0','E2'].includes(data.stage))$('replayStage').value=data.stage;
     controls();
     return data;
@@ -106,6 +135,7 @@ function mountLabUI({document:doc=globalThis.document,window:win=globalThis.wind
   });
   for(const [id,stage,path] of [['prepare0','E0','/prepare'],['run0','E0','/run'],['prepare2','E2','/prepare'],['run2','E2','/run']])bind(id,'click',()=>action(stage,path));
   bind('replay','click',()=>action($('replayStage').value,'/replay'));
+  bind('loadLibraries','click',requestLibraries);
   bind('inspect','click',()=>{
     if(disposed||state.busy||!state.accepted[0])return;
     invalidate(1);state.busy=true;const requestId='lab-'+mountId+'-'+(++state.sequence);state.pending=requestId;state.pendingLibrary=$('library').value||'';controls();show('Читаем Pixso без вызова модели…');
@@ -115,17 +145,27 @@ function mountLabUI({document:doc=globalThis.document,window:win=globalThis.wind
   });
   const onMessage=event=>{
     if(disposed||event.source&&event.source!==win.parent)return;
-    const data=event.data?.pluginMessage;
-    if(data?.type!=='labInspection'||data.requestId!==state.pending)return;
+    let data=event.data?.pluginMessage;
+    if(typeof data==='string'){try{data=JSON.parse(data);}catch{return;}}
+    if(data?.type==='labLibraries'&&state.libraryRequest&&data.requestId===state.libraryRequest){
+      cancelTimer(libraryTimer);state.libraryRequest=null;
+      const items=libraryData(data);
+      if(data.error||!items){$('libraryStatus').textContent=data.error||'Ответ main.js не содержит списка библиотек. UI: '+uiLibraryProtocol+'; main: '+(data.runtimeRevision||'версия не передана')+'.';$('libraryStatus').className='error';}
+      else libraryLoaded(items,data.runtimeRevision,data.libraryDiagnostics);
+      record({stage:'E1',source:'pixso-libraries',runtimeRevision:data.runtimeRevision,libraries:items,libraryDiagnostics:data.libraryDiagnostics,error:data.error||(!items?'Ответ без списка библиотек':undefined)});controls();return;
+    }
+    if(data?.type!=='labInspection'||!state.pending||data.requestId!==state.pending)return;
     cancelTimer(inspectionTimer);state.pending=null;state.busy=false;
     if(($('library').value||'')!==state.pendingLibrary){state.pendingLibrary=null;invalidate(1);$('status1').textContent='Выбор библиотеки изменился во время чтения. Прочитайте фрейм заново.';show($('status1').textContent,true);return;}
     state.pendingLibrary=null;
     if(data.error){
-      if(Array.isArray(data.libraries))libraryOptions(data.libraries);
+      const items=libraryData(data);
+      if(items)libraryLoaded(items,data.runtimeRevision);
       record({stage:'E1',source:'pixso',error:data.error,code:data.code,libraries:data.libraries});
       $('status1').textContent=data.error;show(data.error,true);
+      if(!items){$('libraryStatus').textContent='Ответ на чтение не содержал списка. Запрашиваю библиотеки отдельно…';requestLibraries();$('status1').textContent=data.error;}
     }
-    else {if(Array.isArray(data.result?.libraries))libraryOptions(data.result.libraries);state.valid[1]=true;state.evidence[1]=record({stage:'E1',source:'pixso',inspection:data.result,at:new Date().toISOString()});$('status1').textContent='Данные прочитаны'+(data.result?.catalog?.name?': '+data.result.catalog.name:'')+'. Сверьте с выбранным фреймом и библиотекой.';show('E1 не изменял холст.');}
+    else {const items=libraryData(data.result)||libraryData(data);if(items)libraryLoaded(items,data.runtimeRevision);state.valid[1]=true;state.evidence[1]=record({stage:'E1',source:'pixso',inspection:data.result,at:new Date().toISOString()});$('status1').textContent='Данные прочитаны'+(data.result?.catalog?.name?': '+data.result.catalog.name:'')+'. Сверьте с выбранным фреймом и библиотекой.';show('E1 не изменял холст.');}
     controls();
   };
   win.addEventListener('message',onMessage);
@@ -151,7 +191,7 @@ function mountLabUI({document:doc=globalThis.document,window:win=globalThis.wind
   controls();
   function dispose() {
     if(disposed)return;
-    disposed=true;state.pending=null;state.pendingLibrary=null;
+    disposed=true;state.pending=null;state.pendingLibrary=null;state.libraryRequest=null;
     win.removeEventListener('message',onMessage);
     for(const cleanup of handlers)cleanup();
     for(const controller of controllers)controller.abort();controllers.clear();
