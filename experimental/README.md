@@ -8,15 +8,18 @@
 
 Требуются Node.js, установленный и авторизованный GigaCode CLI в PATH терминала, Pixso и подключённая библиотека Triplex для E1. Node-зависимостей у лаборатории нет.
 
-Из папки `experimental`:
+Из папки `experimental`, в двух терминалах. Первый не закрывать: его слушает Pixso.
 
 ```sh
 npm install
-npm run build
+npm run devb
+```
+
+```sh
 node bridge.mjs
 ```
 
-В Pixso подключить `experimental/manifest.json` как отдельный локальный плагин **ChatToDesign · лаборатория**. Его ID — `triplex-screen-builder-experimental-local`. Интерфейс берётся из `ui/ui.html`. Вставить код подключения из терминала. Мост использует `127.0.0.1:43128`, основная v2 — порт 43127. Не подключать код от другого моста.
+`npm run devb` запускает локальный сервер Pixso на порту 5201 и отдаёт `ui/index.jsx` в шаблон `ui/ui.html`. Плагин в Pixso открывается так же, как остальные локальные плагины, после старта этого сервера. Имя — **ChatToDesign · лаборатория**, ID — `triplex-screen-builder-experimental-local`. Код подключения вставить из второго терминала. Мост использует `127.0.0.1:43128`, основная v2 — порт 43127. Не подключать код от другого моста.
 
 Для переноса на рабочий компьютер достаточно целиком папки `experimental/` после `npm run build`. Сборка вшивает React и `ui/app.css` в `ui/ui.html`; во время работы Pixso сборщик и `node_modules` не нужны. При изменении `ui/App.jsx`, `ui/app.css` или `ui/ui.js` снова выполнить `npm run build`. Skills, core, bridge, cli-runtime и cli-profile остаются рядом с manifest и main.
 
