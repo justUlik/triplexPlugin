@@ -41,7 +41,7 @@ test('E1 detects changed selection during async read and does not truncate huge 
 
 function uiFixture(){
   const ids=[...fs.readFileSync(path.join(__dirname,'..','ui','App.jsx'),'utf8').matchAll(/\bid="([^"]+)"/g)].map(m=>m[1]);
-  const elements=Object.fromEntries(ids.map(id=>[id,{id,value:id==='replayStage'?'E0':'',textContent:'',disabled:false,className:''}]));
+  const elements=Object.fromEntries(ids.map(id=>[id,{id,value:id==='replayStage'?'E0':'',textContent:'',disabled:false,className:'',replaceChildren(...children){this.children=children;this.value=children[0]?.value||'';}}]));
   const calls=[],sent=[],listeners={},timers=new Map();let timerId=0;
   const queue=[];
   const parent={postMessage:message=>sent.push(message.pluginMessage)};
@@ -57,7 +57,8 @@ function uiFixture(){
   const click=async id=>{if(elements[id].disabled)return;return elements[id].onclick();};
   const input=(id,value)=>{elements[id].value=value;elements[id].oninput?.();};
   const receive=data=>listeners.message({source:parent,data:{pluginMessage:data}});
-  return{elements,calls,sent,queue,click,input,receive,remount:mount};
+  const change=(id,value)=>{elements[id].value=value;elements[id].onchange?.();};
+  return{elements,calls,sent,queue,click,input,change,receive,remount:mount};
 }
 function answer(stage,valid=true){return{stage,prompt:'SKILL '+stage,skill:{name:'test',version:'1.0.0',hash:'abc'},raw:stage==='E0'?' {"ok":true}':'{"requirements":[],"questions":[]}',validation:{valid,errors:valid?[]:['bad']},metrics:{cliCalled:true}};}
 async function pass0(ui){ui.input('token','secret');ui.queue.push({data:answer('E0')});await ui.click('run0');await ui.click('accept0');}

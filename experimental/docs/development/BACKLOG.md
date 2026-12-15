@@ -1,5 +1,9 @@
 # Лаборатория: текущие задачи
 
+## X04 — Выбор библиотеки E1 при нескольких подключениях
+
+Статус: код и независимое ревью завершены; ручная проверка в Pixso открыта. Устранено требование отключать userflow/illustrations/icons/components/оформление: автоопределение по полным owner metadata и точным ключам, затем явный выбор из subscribed списка. Dropdown доступен и при успешном автоопределении. Явный key проверяется до загрузки, читается только выбранная библиотека; ошибки возвращают обновлённые варианты. Частичные owner metadata не считаются однозначными, отсутствующий каталог не превращает icons в fallback. Смена библиотеки закрывает E1/E2, сохраняет E0. Всё read-only без CLI/импорта/записи. Проверки:50/50 experimental,84/84 legacy, build/check/syntax/diff; две разные формы,13 library tests, actual React dropdown/stale/mixed sources. Ручной шаг: обновить devb, повторить E1 и выбрать свою библиотеку компонентов без отключения остальных.
+
 ## X03 — Самостоятельная структура experimental
 
 Статус: код и независимое ревью завершены, полная ручная приёмка Pixso остаётся открытой. Ветка codex/experimental. Папка самостоятельна, с package/lock, JSX/CSS/controller, knowledge и local scripts. По уточнению пользователя сохранён npm run devb: manifest.json → ui/ui.html template; standalone npm build создаёт manifest.built.json → ui/ui.built.html. Исправлен обнаруженный пользователем неочевидный показ E0 health/prepare: отдельный статус связи и prompt рядом с кнопкой. 35/35 тестов, build:check; чистая копия вне repo прошла offline npm ci/build/check/test. Legacy84/84. Полный сценарий Pixso нужно повторить на обновлённом UI.

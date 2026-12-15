@@ -1164,11 +1164,11 @@ function labCatalog(assets, libraryKey) {
   visit(assets);
   return out;
 }
-async function labInspect(api) {
+async function labInspect(api, {libraryKey} = {}) {
   const selection = api.currentPage.selection || [];
   if (selection.length !== 1 || selection[0].type !== 'FRAME') throw new Error('Выделите один FRAME на текущей странице. GROUP и INSTANCE не подходят.');
   const root = selection[0];
-  const nodes = [], seen = new Set();
+  const nodes = [], seen = new Set(), mainComponents = new Map();
   function visit(node, parentId, depth) {
     if (depth > 100 || nodes.length >= 2000) throw new Error('Фрейм слишком большой для E1: до 2000 узлов и 100 уровней. Данные не обрезаны.');
     if (seen.has(node.id)) throw new Error('Обнаружена повторная ссылка узла.');
@@ -1179,6 +1179,7 @@ async function labInspect(api) {
       record.text = node.characters;
     }
     if (node.type === 'INSTANCE') {
+      if(node.mainComponent){const component=node.mainComponent;mainComponents.set(component.id?'id:'+component.id:component.key?'key:'+component.key:component,component);}
       record.componentKey = node.mainComponent?.key || null;
       record.componentName = labText(node.mainComponent?.name);
       const properties = node.componentProperties;
@@ -1197,22 +1198,68 @@ async function labInspect(api) {
   visit(root, null, 0);
   if (typeof api.getLibraryListAsync !== 'function' || typeof api.getLibraryByKeyAsync !== 'function') throw new Error('Pixso API не предоставляет чтение подключённых библиотек.');
   const listed = await api.getLibraryListAsync();
-  const libraries = (Array.isArray(listed) ? listed : [listed]).filter(item => item?.key && item.subscribed);
-  const catalogs = [];
-  for (const library of libraries) {
-    const data = await api.getLibraryByKeyAsync(library.key);
-    const components = labCatalog(data?.componentList, library.key);
-    if (components.length) catalogs.push({key:library.key,name:labText(library.name || data?.name),components});
+  const libraries = [...new Map((Array.isArray(listed) ? listed : [listed])
+    .filter(item => item?.subscribed && typeof item.key === 'string' && item.key.trim())
+    .map(item => [item.key,{key:item.key,name:labText(item.name) || item.key}])).values()];
+  const libraryError = (message,code) => {
+    const error = new Error(message);
+    error.code=code;error.libraries=libraries.map(item=>({...item}));
+    return error;
+  };
+  const selectionRequired = reason => libraryError('Неоднозначная библиотека: '+reason+'. Выберите нужную библиотеку в списке E1 и повторите чтение.','LIBRARY_SELECTION_REQUIRED');
+  const readCatalog = async library => {
+    let data;
+    try {data=await api.getLibraryByKeyAsync(library.key);}
+    catch {throw libraryError('Не удалось прочитать библиотеку «'+library.name+'». Проверьте её доступность в Pixso и повторите E1.','LIBRARY_CATALOG_UNAVAILABLE');}
+    if(data?.componentList!==undefined&&!Array.isArray(data.componentList))throw libraryError('Библиотека «'+library.name+'» вернула некорректный каталог компонентов.','LIBRARY_CATALOG_UNAVAILABLE');
+    const components=labCatalog(data?.componentList,library.key);
+    if(!components.length)throw libraryError('Библиотека «'+library.name+'» вернула пустой каталог. Выберите библиотеку с компонентами формы.','LIBRARY_CATALOG_EMPTY');
+    return {key:library.key,name:library.name || labText(data?.name),components};
+  };
+  let catalog, selectionMethod;
+  if(libraryKey !== undefined) {
+    if(typeof libraryKey !== 'string'||!libraryKey.trim())throw libraryError('Выберите непустой ключ подключённой библиотеки.','LIBRARY_SELECTION_REQUIRED');
+    const library=libraries.find(item=>item.key===libraryKey);
+    if(!library)throw libraryError('Выбранная библиотека больше не подключена или недоступна. Выберите её заново.','LIBRARY_SELECTION_REQUIRED');
+    catalog=await readCatalog(library);selectionMethod='explicit';
+  } else {
+    const ownerKeys=new Set();let unresolvedOwners=0;
+    for(const component of mainComponents.values()) {
+      if(typeof component.getLibraryInfoAsync!=='function'){unresolvedOwners++;continue;}
+      try {const info=await component.getLibraryInfoAsync();if(typeof info?.key==='string'&&info.key.trim())ownerKeys.add(info.key);else unresolvedOwners++;}
+      catch {unresolvedOwners++; /* Partial owner data is not a unique source. */ }
+    }
+    if(ownerKeys.size>1)throw selectionRequired('компоненты выбранного фрейма принадлежат нескольким библиотекам');
+    if(ownerKeys.size===1&&unresolvedOwners===0) {
+      const owner=libraries.find(item=>ownerKeys.has(item.key));
+      if(owner){catalog=await readCatalog(owner);selectionMethod='instance-library';}
+    }
+    if(!catalog) {
+      const catalogs=[],failures=[];
+      for(const library of libraries) {
+        try {catalogs.push(await readCatalog(library));}
+        catch(error){failures.push(error);}
+      }
+      if(!catalogs.length) {
+        if(failures.length)throw failures[0];
+        throw new Error('Подключённые библиотеки не вернули каталог. Подключите Triplex в Pixso и повторите E1.');
+      }
+      const instanceKeys=new Set(nodes.map(node=>node.componentKey).filter(Boolean));
+      const exact=catalogs.filter(item=>item.components.some(component=>instanceKeys.has(component.key)));
+      if(exact.length>1)throw selectionRequired('ключи компонентов найдены в нескольких каталогах');
+      if(exact.length===1){catalog=exact[0];selectionMethod='component-key';}
+      else {
+        if(failures.length)throw selectionRequired('часть каталогов недоступна или пуста, принадлежность компонентов не установлена');
+        const triplex=catalogs.filter(item=>/triplex/i.test(item.name));
+        if(triplex.length>1)throw selectionRequired('подключено несколько библиотек Triplex');
+        if(triplex.length===1){catalog=triplex[0];selectionMethod='unique-triplex-name';}
+        else if(catalogs.length===1){catalog=catalogs[0];selectionMethod='only-catalog';}
+        else throw selectionRequired(catalogs.map(item=>item.name).join(', '));
+      }
+    }
   }
-  if (!catalogs.length) throw new Error('Подключённые библиотеки не вернули каталог. Подключите Triplex в Pixso и повторите E1.');
-  const instanceKeys = new Set(nodes.map(n => n.componentKey).filter(Boolean));
-  const candidates = catalogs.filter(c => c.components.some(a => instanceKeys.has(a.key)) || /triplex/i.test(c.name));
-  let catalog;
-  if (candidates.length === 1) catalog = candidates[0];
-  else if (candidates.length > 1 || catalogs.length > 1) throw new Error('Неоднозначная библиотека: ' + catalogs.map(c => c.name || c.key).join(', ') + '. Оставьте одну нужную библиотеку для изолированного теста.');
-  else catalog = catalogs[0];
   if (api.currentPage.selection?.length !== 1 || api.currentPage.selection[0].id !== root.id || root.removed) throw new Error('Выделение изменилось во время чтения. Повторите E1.');
-  const result = {stage:'E1',frame:{id:root.id,name:labText(root.name)},nodes,catalog,knowledgeVersion:labTriplexKnowledge.version,readOnly:true,limitations:['E1 читает каталог и текущие свойства. Импорт, проверка всех вариантов и рисование здесь не выполняются. Справочник описывает назначение, а не доступность в библиотеке.']};
+  const result = {stage:'E1',frame:{id:root.id,name:labText(root.name)},nodes,catalog,libraries:libraries.map(item=>({...item})),librarySelection:{key:catalog.key,name:catalog.name,method:selectionMethod},knowledgeVersion:labTriplexKnowledge.version,readOnly:true,limitations:['E1 читает каталог и текущие свойства. Импорт, проверка всех вариантов и рисование здесь не выполняются. Справочник описывает назначение, а не доступность в библиотеке.']};
   if (JSON.stringify(result).length > 500000) throw new Error('Результат E1 превышает 500000 символов. Выберите меньший фрейм/каталог; данные не обрезаны.');
   return result;
 }
@@ -1223,8 +1270,8 @@ if (typeof pixso !== 'undefined') {
     if (message?.type !== 'labInspect') return;
     if (labBusy) return;
     labBusy = true;
-    try { pixso.ui.postMessage({type:'labInspection',requestId:message.requestId,result:await labInspect(pixso)}); }
-    catch (error) { pixso.ui.postMessage({type:'labInspection',requestId:message.requestId,error:error.message}); }
+    try { pixso.ui.postMessage({type:'labInspection',requestId:message.requestId,result:await labInspect(pixso,{libraryKey:message.libraryKey})}); }
+    catch (error) { pixso.ui.postMessage({type:'labInspection',requestId:message.requestId,error:error.message,...(typeof error.code==='string'?{code:error.code}:{}),...(Array.isArray(error.libraries)?{libraries:error.libraries}:{})}); }
     finally { labBusy = false; }
   };
 }

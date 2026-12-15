@@ -38,7 +38,7 @@ async function rendered(){
 }
 async function click(ui,id){ui.$(id).click();await until(()=>!ui.$('health').disabled);}
 async function pass0(ui){input(ui.win,'token','ui-test-code');await click(ui,'run0');assert.equal(ui.$('accept0').disabled,false);await click(ui,'accept0');}
-function receive(ui,requestId){ui.win.dispatchEvent(new ui.win.MessageEvent('message',{source:ui.win.parent,data:{pluginMessage:{type:'labInspection',requestId,result:{readOnly:true,frame:{id:'f'}}}}}));}
+function receive(ui,requestId,body={result:{readOnly:true,frame:{id:'f'}}}){ui.win.dispatchEvent(new ui.win.MessageEvent('message',{source:ui.win.parent,data:{pluginMessage:{type:'labInspection',requestId,...body}}}));}
 
 test('manifest-built React UI shows bridge status and prepared prompt locally, then supports two E2 tasks',async t=>{
   const ui=await rendered();t.after(()=>ui.dom.window.close());
@@ -94,4 +94,34 @@ test('disposing aborts a pending fetch and prevents late UI updates',async t=>{
   $('connectionStatus').textContent='New screen';
   resolve({ok:true,json:async()=>({ok:true})});await pause(10);
   assert.equal($('connectionStatus').textContent,'New screen');
+});
+
+test('ambiguous libraries offer an explicit E1 choice without disconnecting libraries or losing E0',async t=>{
+  const ui=await rendered();t.after(()=>ui.dom.window.close());await pass0(ui);
+  ui.$('inspect').click();await until(()=>ui.sent.length===1);
+  const libraries=[{key:'flow',name:'03 user flow'},{key:'illustrations',name:'4 illustrations'},{key:'icons',name:'3 icons'},{key:'components',name:'1 components'},{key:'pixso',name:'оформление pixso'}];
+  const stale=ui.sent.at(-1).requestId;
+  receive(ui,stale,{error:'Выберите библиотеку компонентов в списке E1.',code:'LIBRARY_SELECTION_REQUIRED',libraries});
+  assert.equal(ui.$('libraryChoice').hidden,false);assert.equal(ui.$('library').options.length,6);
+  assert.equal(ui.$('library').disabled,false);assert.equal(ui.$('accept1').disabled,true);
+  assert.equal(ui.$('inspect').disabled,false);assert.match(ui.$('status0').textContent,/Принято/);
+  ui.$('library').value='components';ui.$('library').dispatchEvent(new ui.win.Event('change',{bubbles:true}));
+  assert.equal(ui.sent.length,1);
+  ui.$('inspect').click();const request=ui.sent.at(-1);assert.equal(request.libraryKey,'components');assert.equal(ui.$('library').disabled,true);
+  receive(ui,stale);assert.equal(ui.$('accept1').disabled,true);
+  receive(ui,request.requestId,{result:{readOnly:true,frame:{id:'f'},catalog:{key:'components',name:'1 components'},librarySelection:{key:'components',method:'explicit'}}});
+  await click(ui,'accept1');input(ui.win,'task','Доставка по адресу');assert.equal(ui.$('run2').disabled,false);
+  ui.$('library').value='icons';ui.$('library').dispatchEvent(new ui.win.Event('change',{bubbles:true}));
+  assert.equal(ui.$('run2').disabled,true);assert.equal(ui.$('accept1').disabled,true);assert.equal(ui.$('inspect').disabled,false);
+  assert.match(ui.$('status0').textContent,/Принято/);assert.equal(ui.runnerCalls,1);
+  assert.deepEqual(ui.errors,[]);
+});
+
+test('successful automatic library selection also exposes a manual override',async t=>{
+  const ui=await rendered();t.after(()=>ui.dom.window.close());await pass0(ui);ui.$('inspect').click();
+  receive(ui,ui.sent.at(-1).requestId,{result:{frame:{id:'f'},catalog:{key:'components',name:'Components'},librarySelection:{key:'components',method:'instance-library'},libraries:[{key:'components',name:'Components'},{key:'icons',name:'Icons'}]}});
+  assert.equal(ui.$('libraryChoice').hidden,false);assert.equal(ui.$('library').options.length,3);assert.equal(ui.$('library').value,'');
+  assert.match(ui.$('status1').textContent,/Components/);assert.equal(ui.$('accept1').disabled,false);
+  ui.$('library').value='icons';ui.$('library').dispatchEvent(new ui.win.Event('change',{bubbles:true}));
+  assert.equal(ui.$('accept1').disabled,true);assert.equal(ui.$('inspect').disabled,false);assert.match(ui.$('status0').textContent,/Принято/);
 });

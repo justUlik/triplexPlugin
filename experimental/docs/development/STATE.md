@@ -2,6 +2,16 @@
 
 Обновлено: 15.12.2026. Ветка codex/experimental.
 
+## X04 — Несколько подключённых библиотек в E1
+
+Пользователь получил «Неоднозначная библиотека:03 user flow,4 illustrations,3 icons,1 components,оформление pixso; оставьте одну». Исправлено: отключение библиотек не требуется. E1 поддерживает явный libraryKey с проверкой subscribed списка до чтения; загружается только выбранная. Автоуровни последовательны: полные libraryInfo владельцев экземпляров → точные component keys → единственное Triplex name → единственный каталог. Смешанные источники/неполные данные/нечитаемые каталоги не разрешаются большинством или угадыванием имени. Частично известный icon owner не считается единственным владельцем всей формы. В diagnostic result librarySelection:{key,name,method}, в ошибках и успехе список {key,name}.
+
+UI показывает выбор библиотеки в E1 и после неоднозначности, и после успешного автоопределения. Выбор сам ничего не запускает; нужно повторить чтение. Смена закрывает E1/E2, сохраняет E0; requestId и pendingLibrary отклоняют устаревшие ответы. Повторно прочитанная библиотека отображается рядом с E1. Выбор заблокирован во время чтения. Неизвестный/отписанный/пустой/нечитаемый выбранный каталог не вызывает fallback и возвращает актуальные варианты. Ручная приёмка по-прежнему обязательна.
+
+Файлы: main.js вне generated knowledge, ui/{App.jsx,ui.js,ui.built.html}, tests/{libraries,plugin,ui}.test.cjs, README и local STATE/BACKLOG. Knowledge/CLI profile/bridge/v2/legacy не менялись; пользовательские копии2/3 не затронуты. Аналитик read-only, разработчик main+13 library tests, ведущий UI/интеграция; независимое ревью блокеров не нашло. Проверки: npm build, npm test50/50, build:check, syntax и git diff --check; legacy tests/workflow84/84. В tests две разные формы, пять пользовательских библиотек, mixed owners, exact evidence, unavailable catalogs, stale choices и React selector без потери E0. Сборка актуальна.
+
+Настоящие Pixso ownership API/devb после этой правки не проверены. Следующий шаг: перезапустить devb/окно плагина, повторить E1, выбрать библиотеку компонентов и прочитать снова; затем вручную сверить каталог/фрейм и принять E1. По запросу пользователя правки X04 собраны для локального коммита в codex/experimental; push не выполняется. Дубли2/3 и посторонние каталоги в коммит не включаются. Предыдущий коммит X03 — ec6adff; он не содержит эту правку.
+
 ## X03: структура по папкам пользователя
 
 Папка experimental самостоятельна: package/lock, локальный node_modules (Git ignored), knowledge JSON, local scripts, skills, ui/{app.css,App.jsx,index.jsx,ui.html,ui.js}, tests и docs. Пользователь подтвердил запуск через npm run devb. Этот режим сохраняет manifest.json → ui/ui.html (шаблон). Исправлено расхождение standalone-сборки: npm run build пишет ui/ui.built.html и manifest.built.json, указывающий именно на этот HTML. Он содержит React18.3.1, controller и CSS inline; dev-template не перезаписывается. Knowledge sync offline обновляет только experimental/main.js; весь справочник в E0/E2 не передаётся.

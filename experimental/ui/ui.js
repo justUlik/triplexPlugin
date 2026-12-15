@@ -11,7 +11,7 @@ function mountLabUI({document:doc=globalThis.document,window:win=globalThis.wind
   const schedule=(callback,delay)=>{const id=setTimeout(()=>{timers.delete(id);if(!disposed)callback();},delay);timers.add(id);return id;};
   const cancelTimer=id=>{clearTimeout(id);timers.delete(id);};
   const bind=(id,event,handler)=>{const target=$(id),key='on'+event,previous=target[key];target[key]=handler;handlers.push(()=>{if(target[key]===handler)target[key]=previous;});};
-  const state = {busy:false,accepted:[false,false,false],valid:[false,false,false],evidence:[null,null,null],records:[],pending:null,sequence:0,recordSequence:0};
+  const state = {busy:false,accepted:[false,false,false],valid:[false,false,false],evidence:[null,null,null],records:[],pending:null,pendingLibrary:null,sequence:0,recordSequence:0};
   let inspectionTimer;
   $('status0').textContent='Ещё не проверено.';
   $('connectionStatus').textContent='Связь с мостом ещё не проверена.';
@@ -23,6 +23,7 @@ function mountLabUI({document:doc=globalThis.document,window:win=globalThis.wind
   function controls() {
     for (const id of ['health','prepare0','run0','replay','export','token','task','raw','replayStage','review']) $(id).disabled=state.busy;
     $('inspect').disabled=state.busy||!state.accepted[0];
+    $('library').disabled=state.busy||!state.accepted[0];
     $('prepare2').disabled=$('run2').disabled=state.busy||!state.accepted[1]||!$('task').value.trim();
     for (let i=0;i<3;i++) $('accept'+i).disabled=state.busy||!state.valid[i]||state.accepted[i]||(i>0&&!state.accepted[i-1]);
     $('export').disabled=state.busy||!state.records.length;
@@ -33,6 +34,17 @@ function mountLabUI({document:doc=globalThis.document,window:win=globalThis.wind
     if(from<=1)$('status1').textContent='E1 нужно прочитать и принять заново.';
     $('status2').textContent='E2 нужно проверить и принять для актуальной задачи.';
     controls();
+  }
+  function libraryOptions(items) {
+    const current=$('library').value||'';
+    const choices=new Map();
+    for(const item of items)if(item&&typeof item.key==='string'&&item.key.trim())choices.set(item.key,typeof item.name==='string'&&item.name.trim()?item.name:item.key);
+    const counts=new Map();for(const name of choices.values())counts.set(name,(counts.get(name)||0)+1);
+    const auto=doc.createElement('option');auto.value='';auto.textContent='Определить автоматически';
+    const options=[auto];
+    for(const [key,name] of choices){const option=doc.createElement('option');option.value=key;option.textContent=counts.get(name)>1?name+' ('+key+')':name;options.push(option);}
+    $('library').replaceChildren(...options);$('library').value=choices.has(current)?current:'';
+    $('libraryChoice').hidden=choices.size===0;
   }
   function record(data) {
     // Only explicit diagnostics; never include connection settings or HTTP headers.
@@ -96,17 +108,24 @@ function mountLabUI({document:doc=globalThis.document,window:win=globalThis.wind
   bind('replay','click',()=>action($('replayStage').value,'/replay'));
   bind('inspect','click',()=>{
     if(disposed||state.busy||!state.accepted[0])return;
-    invalidate(1);state.busy=true;const requestId='lab-'+mountId+'-'+(++state.sequence);state.pending=requestId;controls();show('Читаем Pixso без вызова модели…');
-    inspectionTimer=schedule(()=>{if(state.pending!==requestId)return;state.pending=null;state.busy=false;controls();show('Pixso не ответил за 30 секунд. Повторите чтение.',true);},30000);
-    win.parent.postMessage({pluginMessage:{type:'labInspect',requestId}},'*');
+    invalidate(1);state.busy=true;const requestId='lab-'+mountId+'-'+(++state.sequence);state.pending=requestId;state.pendingLibrary=$('library').value||'';controls();show('Читаем Pixso без вызова модели…');
+    $('status1').textContent='Читаю выделенный фрейм и каталог библиотеки…';
+    inspectionTimer=schedule(()=>{if(state.pending!==requestId)return;state.pending=null;state.pendingLibrary=null;state.busy=false;controls();$('status1').textContent='Pixso не ответил за 30 секунд. Повторите чтение.';show($('status1').textContent,true);},30000);
+    win.parent.postMessage({pluginMessage:{type:'labInspect',requestId,...(state.pendingLibrary?{libraryKey:state.pendingLibrary}:{})}},'*');
   });
   const onMessage=event=>{
     if(disposed||event.source&&event.source!==win.parent)return;
     const data=event.data?.pluginMessage;
     if(data?.type!=='labInspection'||data.requestId!==state.pending)return;
     cancelTimer(inspectionTimer);state.pending=null;state.busy=false;
-    if(data.error){record({stage:'E1',source:'pixso',error:data.error});show(data.error,true);}
-    else {state.valid[1]=true;state.evidence[1]=record({stage:'E1',source:'pixso',inspection:data.result,at:new Date().toISOString()});$('status1').textContent='Данные прочитаны. Сверьте с выбранным фреймом и библиотекой.';show('E1 не изменял холст.');}
+    if(($('library').value||'')!==state.pendingLibrary){state.pendingLibrary=null;invalidate(1);$('status1').textContent='Выбор библиотеки изменился во время чтения. Прочитайте фрейм заново.';show($('status1').textContent,true);return;}
+    state.pendingLibrary=null;
+    if(data.error){
+      if(Array.isArray(data.libraries))libraryOptions(data.libraries);
+      record({stage:'E1',source:'pixso',error:data.error,code:data.code,libraries:data.libraries});
+      $('status1').textContent=data.error;show(data.error,true);
+    }
+    else {if(Array.isArray(data.result?.libraries))libraryOptions(data.result.libraries);state.valid[1]=true;state.evidence[1]=record({stage:'E1',source:'pixso',inspection:data.result,at:new Date().toISOString()});$('status1').textContent='Данные прочитаны'+(data.result?.catalog?.name?': '+data.result.catalog.name:'')+'. Сверьте с выбранным фреймом и библиотекой.';show('E1 не изменял холст.');}
     controls();
   };
   win.addEventListener('message',onMessage);
@@ -119,6 +138,10 @@ function mountLabUI({document:doc=globalThis.document,window:win=globalThis.wind
     controls();show(i===2?'Текущая задача принята. Для другого примера измените текст и повторите E2.':'Этап принят. Следующий доступен для проверки.');
   });
   bind('token','input',()=>{invalidate(0);$('connectionStatus').textContent='Код изменился. Проверьте связь с мостом заново.';$('connectionStatus').className='';});
+  bind('library','change',()=>{
+    if(disposed||state.busy)return;
+    invalidate(1);$('status1').textContent='Библиотека изменена. Нажмите «Прочитать выделенный фрейм».';show($('status1').textContent);
+  });
   bind('task','input',()=>{invalidate(2);$('review').value='';});
   bind('review','input',()=>{state.accepted[2]=false;controls();});
   bind('export','click',()=>{
@@ -128,7 +151,7 @@ function mountLabUI({document:doc=globalThis.document,window:win=globalThis.wind
   controls();
   function dispose() {
     if(disposed)return;
-    disposed=true;state.pending=null;
+    disposed=true;state.pending=null;state.pendingLibrary=null;
     win.removeEventListener('message',onMessage);
     for(const cleanup of handlers)cleanup();
     for(const controller of controllers)controller.abort();controllers.clear();
