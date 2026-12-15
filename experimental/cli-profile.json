@@ -1,0 +1,41 @@
+{
+  "memory": {
+    "enableManagedAutoMemory": false,
+    "enableManagedAutoDream": false,
+    "enableAutoSkill": false,
+    "enableTeamMemory": false,
+    "enableTeamMemorySync": false
+  },
+  "model": {
+    "skipStartupContext": true
+  },
+  "context": {
+    "fileName": "__CHAT_TO_DESIGN_NO_CONTEXT__.md",
+    "loadFromIncludeDirectories": false
+  },
+  "skills": {
+    "disabledLevels": ["project", "user", "extension", "bundled"]
+  },
+  "mcp": {
+    "excluded": ["*"]
+  },
+  "ide": {
+    "enabled": false
+  },
+  "tools": {
+    "todoWrite": {"enabled": false},
+    "disabled": [
+      "todo_write", "read_mcp_resource", "task_stop", "list_directory",
+      "cron_create", "cron_list", "cron_delete", "create_sub_session",
+      "get_goal", "update_goal", "exec", "tool_call", "agent", "skill",
+      "grep_search", "glob", "run_shell_command", "enter_worktree",
+      "exit_worktree", "web_fetch", "loop_wakeup", "workflow", "monitor",
+      "list_agents", "send_message", "omni_recall_media_memory",
+      "record_artifact", "tool_search", "read_file", "zoom_image",
+      "omni_convert_image", "omni_downsample_image", "omni_clip_image",
+      "report_findings", "edit", "write_file", "notebook_edit",
+      "enter_plan_mode", "exit_plan_mode", "task", "ask_user_question",
+      "list_mcp_resources", "web_search", "save_memory"
+    ]
+  }
+}
