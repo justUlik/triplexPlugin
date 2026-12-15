@@ -28,7 +28,7 @@ export function createBridgeServer(connectionToken,{runner=runGigaCode}={}) {
     }catch(error){reply(response,error.status||400,{error:error.status?error.message:'Некорректный JSON запроса.'});return;}
     if(request.url==='/health'){
       if(Object.keys(body).length){reply(response,400,{error:'health принимает только пустой объект.'});return;}
-      reply(response,200,{ok:true,service:'ChatToDesign experimental',stages:['E0','E2','E3'],running});return;
+      reply(response,200,{ok:true,service:'ChatToDesign experimental',stages:['E0','E2','E3','E6','E7'],canvasStages:['E1','E4','E5'],running});return;
     }
     let prepared;
     try {

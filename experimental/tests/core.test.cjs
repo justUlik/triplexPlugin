@@ -135,12 +135,12 @@ test('run is single-flight, health remains available and failure releases lock',
   assert.equal(rejectCalls,2);
 });
 
-test('future skills are concise versioned project assets but unavailable to runtime loader',async()=>{
+test('E6 and E7 skills are concise versioned assets available to the runtime loader',async()=>{
   const {loadSkill}=await core;
   for(const name of ['revise-form','plan-userflow']) {
     const source=fs.readFileSync(path.join(__dirname,'..','skills',name,'SKILL.md'),'utf8');
-    assert.match(source,new RegExp('name: '+name));assert.match(source,/version: 0\.1\.0/);assert.match(source,/disable-model-invocation: true/);
-    assert.equal(source.split('\n').length<500,true);assert.throws(()=>loadSkill(name));
+    assert.match(source,new RegExp('name: '+name));assert.match(source,/version: 1\.0\.0/);assert.match(source,/disable-model-invocation: true/);
+    assert.equal(source.split('\n').length<500,true);assert.equal(loadSkill(name).version,'1.0.0');
   }
 });
 

@@ -1,0 +1,96 @@
+const {test}=require('node:test');const assert=require('node:assert/strict');
+const {fixture}=require('./helpers/canvas.cjs');
+const {labCreateCanvasRuntime,labCanvasTree}=require('../main.js');
+async function prepared(f){const runtime=labCreateCanvasRuntime(f.api),preview=await runtime.run('prepare',{plan:f.plan,frameId:f.source.id});const input={draftId:preview.draftId,bindings:Object.fromEntries(preview.choices.map(c=>[c.component,c.selectedKey]))};return {runtime,preview,input};}
+async function applied(f=fixture()){const p=await prepared(f);const result=await p.runtime.run('apply',p.input);return {...p,f,result};}
+test('E4 preview reads real candidates without importing or writing; ambiguity remains explicit',async()=>{
+  const f=fixture(),before=labCanvasTree(f.page),p=await prepared(f);
+  assert.equal(labCanvasTree(f.page),before);assert.equal(f.imports.length,0);assert.equal(p.preview.choices.length,3);
+  const duplicate=new f.Node('COMPONENT','TextField');duplicate.key='other';f.page.appendChild(duplicate);
+  const again=await p.runtime.run('prepare',{plan:f.plan,frameId:f.source.id});assert.equal(again.choices.find(c=>c.component==='TextField').selectedKey,'');
+  await assert.rejects(p.runtime.run('apply',p.input),/Сначала/);
+  await assert.rejects(p.runtime.run('apply',{draftId:again.draftId,bindings:{}}),/Выберите/);
+});
+test('E4 creates semantic Islands and separate final screens while preserving the original',async()=>{
+  const f=fixture(),original=labCanvasTree(f.source),{runtime,result}=await applied(f);
+  assert.equal(labCanvasTree(f.source),original);assert.equal(f.page.selection[0],f.source);
+  const root=f.api.getNodeById(result.rootId);assert.equal(root.children.length,3);
+  const form=root.children[0];assert.equal(form.children.length,2);assert.ok(form.children[1].y>=form.children[0].y+form.children[0].height);
+  assert.equal(result.snapshot.elements.filter(e=>e.component==='Island').length,2);
+  assert.equal(root.children[1].children.filter(n=>n.type==='INSTANCE').length,1);
+  assert.equal(result.snapshot.pinned,false);assert.equal(result.checks.sourcePreserved,true);
+  await assert.rejects(runtime.run('apply',{}),/Сначала|уже/);
+  await runtime.run('rollback');assert.equal(root.removed,true);assert.equal(labCanvasTree(f.source),original);
+});
+test('E4 detects changed selection/page/source during imports and serializes concurrent commands',async()=>{
+  const f=fixture(),{runtime,input}=await prepared(f);let release;
+  f.api.importComponentByKeyAsync=key=>new Promise(resolve=>{release=()=>{f.source.name='Edited';resolve(f.library.get(key));};});
+  const applying=runtime.run('apply',input);await assert.rejects(runtime.run('audit'),/уже выполняется/);release();await assert.rejects(applying,/изменились/);
+  assert.equal(f.page.children.length,1);
+});
+test('E4 removes every newly created node if rendering fails midway',async()=>{
+  const f=fixture(),{runtime,input}=await prepared(f),baseline=[...f.page.children];let count=0;
+  const create=f.api.createText;f.api.createText=()=>{if(++count===3)throw new Error('Text failure');return create();};
+  await assert.rejects(runtime.run('apply',input),/Text failure/);assert.deepEqual(f.page.children,baseline);
+  await assert.rejects(runtime.run('audit'),/недоступен/);
+});
+test('E5 rejects stale pins, rereads manual changes and never rolls them back after pinning',async()=>{
+  const {f,runtime,result}=await applied();
+  const label=f.api.getNodeById(result.snapshot.elements.find(e=>e.id==='name').nodeId).parent.children.find(n=>n.type==='TEXT'&&n.characters==='Имя');label.characters='Ручная подпись';
+  await assert.rejects(runtime.run('pin',{snapshotId:result.snapshot.snapshotId}),/изменён/);
+  const audit=await runtime.run('audit');assert.equal(audit.manualChanges,true);assert.equal(audit.snapshot.elements.find(e=>e.id==='name').label,'Ручная подпись');
+  const pin=await runtime.run('pin',{snapshotId:audit.snapshot.snapshotId});assert.equal(pin.snapshot.pinned,true);
+  await assert.rejects(runtime.run('rollback'),/ручные изменения/);
+});
+test('E6 changes only an explicitly scoped label and invalidates the pinned snapshot',async()=>{
+  const {runtime,result}=await applied();const pin=await runtime.run('pin',{snapshotId:result.snapshot.snapshotId});
+  await assert.rejects(runtime.run('revise',{snapshotId:pin.snapshot.snapshotId,targetIds:['name'],changes:[{op:'setText',id:'address',text:'Вне области'}]}),/области/);
+  const updated=await runtime.run('revise',{snapshotId:pin.snapshot.snapshotId,targetIds:['name'],changes:[{op:'setText',id:'name',text:'Получатель'}]});
+  assert.equal(updated.snapshot.elements.find(e=>e.id==='name').label,'Получатель');assert.equal(updated.snapshot.elements.find(e=>e.id==='address').label,'Адрес');assert.equal(updated.snapshot.pinned,false);
+  await assert.rejects(runtime.run('current',{snapshotId:pin.snapshot.snapshotId}),/устарел/);
+  await runtime.run('pin',{snapshotId:updated.snapshot.snapshotId});await runtime.run('rollback');
+});
+test('E6 preserves manual work in unrelated elements and refuses stale model proposals',async()=>{
+  const {f,runtime,result}=await applied();const root=f.api.getNodeById(result.rootId);
+  root.name='Ручное название';const audit=await runtime.run('audit'),pin=await runtime.run('pin',{snapshotId:audit.snapshot.snapshotId});
+  const updated=await runtime.run('revise',{snapshotId:pin.snapshot.snapshotId,targetIds:['name'],changes:[{op:'setText',id:'name',text:'Новое имя'}]});assert.equal(root.name,'Ручное название');
+  await runtime.run('pin',{snapshotId:updated.snapshot.snapshotId});await assert.rejects(runtime.run('rollback'),/ручные/);
+  root.x+=10;await assert.rejects(runtime.run('revise',{snapshotId:updated.snapshot.snapshotId,targetIds:['name'],changes:[{op:'setText',id:'name',text:'Устаревшее'}]}),/изменён/);
+});
+test('E6 rechecks its snapshot after loading fonts and does not overwrite intervening edits',async()=>{
+  const {f,runtime,result}=await applied();const pin=await runtime.run('pin',{snapshotId:result.snapshot.snapshotId});
+  f.api.loadFontAsync=async()=>{f.api.getNodeById(result.rootId).x+=1;};
+  await assert.rejects(runtime.run('revise',{snapshotId:pin.snapshot.snapshotId,targetIds:['name'],changes:[{op:'setText',id:'name',text:'Не применять'}]}),/изменён/);
+});
+test('E4 refuses cycles, forged keys, deleted parents and invalid rules before any writes',async()=>{
+  for(const edit of [p=>p.groups[0].parentId='g1',p=>p.items[0].key='fake',p=>p.items[0].parentId='missing',p=>p.rules[0].targets=['unknown']]){
+    const f=fixture();edit(f.plan);await assert.rejects(labCreateCanvasRuntime(f.api).run('prepare',{frameId:f.source.id,plan:f.plan}));assert.equal(f.page.children.length,1);
+  }
+});
+
+test('E4 can use local components even when library APIs fail, but an explicit library never silently falls back',async()=>{
+  const f=fixture();for(const c of f.library.values())f.page.appendChild(c);
+  f.api.getLibraryListAsync=async()=>{throw new Error('Unavailable');};
+  const {runtime,preview,input}=await prepared(f);assert.match(preview.warnings.join(' '),/локальные/);
+  const result=await runtime.run('apply',input);assert.equal(result.created,true);assert.equal(f.imports.length,0);
+  await runtime.run('rollback');await assert.rejects(runtime.run('prepare',{plan:f.plan,frameId:f.source.id,libraryKey:'explicit'}),/Unavailable/);
+});
+test('E5/E6 require explicit snapshot IDs and manual alignment changes prevent rollback',async()=>{
+  const {f,runtime,result}=await applied();
+  await assert.rejects(runtime.run('pin',{}),/ID/);await assert.rejects(runtime.run('current',{}),/ID/);
+  f.api.getNodeById(result.rootId).primaryAxisAlignItems='CENTER';await assert.rejects(runtime.run('rollback'),/ручные/);
+});
+
+test('E5 refuses elements moved outside the generated result instead of editing the original frame',async()=>{
+  const {f,runtime,result}=await applied();const root=f.api.getNodeById(result.rootId);
+  const label=root.children[0].children[0].children.find(n=>n.type==='TEXT'&&n.characters==='Имя');f.source.appendChild(label);
+  await assert.rejects(runtime.run('audit'),/элементов удалён/);
+});
+test('E6 rolls back a multi-label edit if any text setter fails',async()=>{
+  const {f,runtime,result}=await applied();const pin=await runtime.run('pin',{snapshotId:result.snapshot.snapshotId});
+  const root=f.api.getNodeById(result.rootId),form=root.children[0];
+  const name=form.children[0].children.find(n=>n.type==='TEXT'&&n.characters==='Имя'),address=form.children[1].children.find(n=>n.type==='TEXT'&&n.characters==='Адрес');
+  let value=address.characters;Object.defineProperty(address,'characters',{get(){return value;},set(v){if(v==='New address')throw new Error('Setter failure');value=v;}});
+  await assert.rejects(runtime.run('revise',{snapshotId:pin.snapshot.snapshotId,targetIds:['name','address'],changes:[{op:'setText',id:'name',text:'New name'},{op:'setText',id:'address',text:'New address'}]}),/Setter failure/);
+  assert.equal(name.characters,'Имя');assert.equal(address.characters,'Адрес');
+});

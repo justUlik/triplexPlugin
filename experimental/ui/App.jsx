@@ -8,7 +8,7 @@ export default function App() {
   }, []);
   return <>
     <h1>ChatToDesign · лаборатория</h1>
-    <p>Выберите фрейм → проверьте требования → получите план формы. E0–E3 ничего не записывают на холст.</p>
+    <p>E0–E3 — требования и план; E4–E7 — макет, проверка, адресные правки и описание сценария.</p>
     <label>Код подключения экспериментального моста<input id="token" type="password" autoComplete="off" placeholder="Из терминала моста на порту 43128" /></label>
     <p className="hint">Результаты и приёмка хранятся до закрытия окна. Экспорт — последние 20 записей со снимками принятых результатов. Код подключения в экспорт не включается.</p>
     <section><h2>E0 · Связь и контрольный ответ</h2>
@@ -40,12 +40,38 @@ export default function App() {
       <p id="status3" role="status" /><pre id="formPlan" />
       <button id="accept3">Принять план формы</button>
     </section>
-    <section><h2>Следующие этапы</h2><p>E4 — применение плана к реальной библиотеке; E5 — полный путь; E6 — доработка; E7 — документы и userflow.</p><button disabled>Будут добавляться отдельными шагами</button></section>
+    <section><h2>E4 · Компоненты и применение</h2>
+      <p>Создаётся отдельный результат рядом с исходным FRAME. Подписи размещаются рядом с экземплярами; свойства вариантов и бизнес-правила сохраняются в плане. Island заполняется после отсоединения экземпляра. Финальные статусы — отдельные экраны.</p>
+      <button id="canvasLibraries">Загрузить библиотеки E4</button>
+      <label>Каталог для сопоставления<select id="canvasLibrary" defaultValue=""><option value="">Локальные компоненты / единственная библиотека</option></select></label>
+      <button id="prepare4">Подготовить сопоставление</button><div id="bindings4" />
+      <button id="apply4" className="primary">Применить выбранные компоненты</button><button id="rollback4">Откатить результат E4</button>
+      <p id="status4" role="status" /><pre id="preview4" />
+    </section>
+    <section><h2>E5 · Проверка результата</h2>
+      <p>Прочитайте фактический результат, проверьте подписи, блоки, все финальные экраны и ограничения. Закрепление сохраняет текущие ручные правки. Условия и переходы здесь не исполняются.</p>
+      <button id="audit5">Прочитать результат на холсте</button><pre id="auditPreview5" />
+      <label>Что проверено<textarea id="review5" maxLength={3000} /></label>
+      <button id="accept5">Я проверила макет — закрепить E5</button><p id="status5" role="status" />
+    </section>
+    <section><h2>E6 · Адресная правка</h2>
+      <p>В этом шаге поддержана замена подписи одного выбранного элемента. Сначала получите предложение, затем примените его. После применения повторно закрепите E5.</p>
+      <label>Область правки<select id="revisionTarget" /></label>
+      <label>Изменение<textarea id="revisionText" maxLength={6000} /></label>
+      <button id="prepare6">Показать запрос E6</button><button id="run6">Предложить правку</button>
+      <pre id="revisionPreview6" /><button id="apply6" className="primary">Применить показанную правку</button><p id="status6" role="status" />
+    </section>
+    <section><h2>E7 · Описание и userflow</h2>
+      <p>Граф состояний и переходов по закреплённому макету. Результат — документы Markdown, Mermaid и JSON; прототип на холсте не создаётся.</p>
+      <button id="prepare7">Показать запрос E7</button><button id="run7">Построить userflow</button>
+      <pre id="flowPreview7" /><button id="accept7">Я проверила граф — принять E7</button>
+      <button id="download7">Скачать описание и граф</button><p id="status7" role="status" />
+    </section>
     <p id="notice" role="status" aria-live="polite" />
     <details open><summary>Диагностика последнего действия</summary>
       <p id="identity" className="hint" /><h3 id="promptTitle" /><pre id="prompt" />
       <h3>Сырой stdout CLI / ответ для повторной проверки</h3><textarea id="raw" className="code" maxLength={524288} placeholder="Можно вставить сохранённый stdout CLI" />
-      <label>Стадия повторной проверки<select id="replayStage" defaultValue="E0"><option value="E0">E0</option><option value="E2">E2</option><option value="E3">E3</option></select></label>
+      <label>Стадия повторной проверки<select id="replayStage" defaultValue="E0"><option value="E0">E0</option><option value="E2">E2</option><option value="E3">E3</option><option value="E6">E6</option><option value="E7">E7</option></select></label>
       <button id="replay">Проверить ответ без вызова модели</button>
       <h3>Результат проверки / чтения</h3><pre id="result" /><button id="export">Скачать диагностику</button>
     </details>

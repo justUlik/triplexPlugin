@@ -11,7 +11,7 @@ function mountLabUI({document:doc=globalThis.document,window:win=globalThis.wind
   const schedule=(callback,delay)=>{const id=setTimeout(()=>{timers.delete(id);if(!disposed)callback();},delay);timers.add(id);return id;};
   const cancelTimer=id=>{clearTimeout(id);timers.delete(id);};
   const bind=(id,event,handler)=>{const target=$(id),key='on'+event,previous=target[key];target[key]=handler;handlers.push(()=>{if(target[key]===handler)target[key]=previous;});};
-  const state = {busy:false,accepted:[false,false,false,false],valid:[false,false,false,false],evidence:[null,null,null,null],frame:null,frameEvidence:null,frameRequest:null,records:[],pending:null,pendingLibrary:null,libraryRequest:null,libraryCount:0,sequence:0,recordSequence:0};
+  const state = {busy:false,accepted:Array(8).fill(false),valid:Array(8).fill(false),evidence:Array(8).fill(null),canvasPending:null,canvasDraft:null,rootId:null,snapshot:null,frame:null,frameEvidence:null,frameRequest:null,records:[],pending:null,pendingLibrary:null,libraryRequest:null,libraryCount:0,sequence:0,recordSequence:0};
   const uiLibraryProtocol='libraries-v2';
   let libraryTimer;
   let inspectionTimer;
@@ -23,6 +23,7 @@ function mountLabUI({document:doc=globalThis.document,window:win=globalThis.wind
   $('frameStatus').textContent='Выделите FRAME и нажмите «Использовать выбранный FRAME».';
   $('status2').textContent='Опишите задачу и проверьте E0. FRAME понадобится для E3.';
   $('status3').textContent='Сначала подтвердите требования E2.';
+  for(let i=4;i<8;i++)$('status'+i).textContent='Сначала завершите предыдущий шаг.';
   $('notice').textContent='';$('promptTitle').textContent='Prompt';
   const show = (message,error=false) => { $('notice').textContent=message;$('notice').className=error?'error':''; };
   function controls() {
@@ -34,13 +35,30 @@ function mountLabUI({document:doc=globalThis.document,window:win=globalThis.wind
     $('prepare3').disabled=$('run3').disabled=state.busy||!state.accepted[2]||!state.frame||!state.evidence[2]?.validation?.parsed?.requirements?.length;
     for (let i=0;i<4;i++) $('accept'+i).disabled=state.busy||!state.valid[i]||state.accepted[i]||(i===2?!state.accepted[0]:i>0&&!state.accepted[i-1]);
     $('export').disabled=state.busy||!state.records.length;
+    for(const id of ['canvasLibraries','canvasLibrary','review5','revisionText','revisionTarget'])$(id).disabled=state.busy;
+    $('prepare4').disabled=state.busy||!state.accepted[3]||Boolean(state.rootId);
+    const selects=$('bindings4').querySelectorAll?.('select')||[];
+    for(const select of selects)select.disabled=state.busy;
+    $('apply4').disabled=state.busy||!state.accepted[3]||!state.canvasDraft||Boolean(state.rootId)||!selects.length||[...selects].some(s=>!s.value);
+    $('rollback4').disabled=state.busy||!state.rootId;
+    $('audit5').disabled=state.busy||!state.accepted[4];
+    $('accept5').disabled=state.busy||!state.valid[5]||state.accepted[5]||!$('review5').value.trim();
+    $('prepare6').disabled=$('run6').disabled=state.busy||!state.accepted[5]||!$('revisionTarget').value||!$('revisionText').value.trim();
+    $('apply6').disabled=state.busy||!state.accepted[5]||!state.valid[6]||!state.evidence[6]?.validation?.parsed?.changes?.length;
+    $('prepare7').disabled=$('run7').disabled=state.busy||!state.accepted[5];
+    $('accept7').disabled=state.busy||!state.valid[7]||state.accepted[7]||!state.accepted[5];
+    $('download7').disabled=state.busy||!state.accepted[7];
   }
   function invalidate(from) {
-    for (let i=from;i<4;i++) {state.valid[i]=false;state.accepted[i]=false;state.evidence[i]=null;}
+    for (let i=from;i<8;i++) {state.valid[i]=false;state.accepted[i]=false;state.evidence[i]=null;}
     if(from<=0){$('status0').textContent='E0 нужно проверить заново.';$('prompt0Preview').hidden=true;$('prompt0Text').textContent='';}
     if(from<=1)$('status1').textContent='E1 нужно прочитать и принять заново.';
     if(from<=2)$('status2').textContent='E2 нужно проверить и принять для актуальной задачи.';
-    $('status3').textContent='План E3 нужно получить и принять заново.';$('formPlan').textContent='';
+    if(from<=3){$('status3').textContent='План E3 нужно получить и принять заново.';$('formPlan').textContent='';}
+    if(from<=4){state.canvasDraft=null;$('bindings4').replaceChildren();$('preview4').textContent='';$('status4').textContent=state.rootId?'Для другого плана сначала откатите предыдущий результат E4.':'Сначала примите E3.';}
+    if(from<=5){state.snapshot=null;$('auditPreview5').textContent='';$('review5').value='';$('revisionTarget').replaceChildren();$('status5').textContent='Прочитайте и закрепите актуальный макет.';}
+    if(from<=6){$('revisionPreview6').textContent='';$('status6').textContent='Для правки нужен закреплённый E5.';}
+    if(from<=7){$('flowPreview7').textContent='';$('status7').textContent='Граф нужно получить и принять для актуального снимка.';}
     controls();
   }
   function invalidateCatalog(){if(!state.frame){state.valid[1]=false;state.accepted[1]=false;state.evidence[1]=null;}controls();}
@@ -50,6 +68,11 @@ function mountLabUI({document:doc=globalThis.document,window:win=globalThis.wind
     for(const item of items)if(item&&typeof item.key==='string'&&item.key.trim())choices.set(item.key,typeof item.name==='string'&&item.name.trim()?item.name:item.key);
     const counts=new Map();for(const name of choices.values())counts.set(name,(counts.get(name)||0)+1);
     const auto=doc.createElement('option');auto.value='';auto.textContent=choices.size?'Определить автоматически':'Pixso вернул пустой список';
+    const canvasCurrent=$('canvasLibrary').value;
+    const canvasAuto=doc.createElement('option');canvasAuto.value='';canvasAuto.textContent='Локальные компоненты / единственная библиотека';
+    const canvasOptions=[canvasAuto];for(const [key,name] of choices){const option=doc.createElement('option');option.value=key;option.textContent=name;canvasOptions.push(option);}
+    $('canvasLibrary').replaceChildren(...canvasOptions);$('canvasLibrary').value=choices.has(canvasCurrent)?canvasCurrent:'';
+    if(canvasCurrent!==$('canvasLibrary').value){state.canvasDraft=null;$('bindings4').replaceChildren();}
     const options=[auto];
     for(const [key,name] of choices){const option=doc.createElement('option');option.value=key;option.textContent=counts.get(name)>1?name+' ('+key+')':name;options.push(option);}
     $('library').replaceChildren(...options);$('library').value=choices.has(current)?current:'';
@@ -93,7 +116,7 @@ function mountLabUI({document:doc=globalThis.document,window:win=globalThis.wind
     $('raw').value=typeof data.raw==='string'?data.raw:'';
     $('identity').textContent=JSON.stringify({stage:data.stage,source:data.source,contextSource:data.contextSource,runtimeRevision:data.runtimeRevision,skill:data.skill,metrics:data.metrics});
     $('result').textContent=JSON.stringify(data.validation||data.inspection||data.health||data.error||(data.libraries?{libraries:data.libraries,libraryDiagnostics:data.libraryDiagnostics}:undefined),null,2);
-    if(['E0','E2','E3'].includes(data.stage))$('replayStage').value=data.stage;
+    if(['E0','E2','E3','E6','E7'].includes(data.stage))$('replayStage').value=data.stage;
     controls();
     return data;
   }
@@ -110,6 +133,8 @@ function mountLabUI({document:doc=globalThis.document,window:win=globalThis.wind
     finally {cancelTimer(timer);controllers.delete(controller);}
   }
   function payload(stage) {
+    if(stage==='E6')return {stage,input:{snapshot:state.snapshot,targetIds:[$('revisionTarget').value],change:$('revisionText').value.trim()}};
+    if(stage==='E7')return {stage,input:{snapshot:state.snapshot,requirements:state.evidence[2]?.validation?.parsed?.requirements||[],plan:state.evidence[4]?.plan}};
     if(stage==='E3')return {stage,input:{text:$('task').value.trim(),frame:state.frame,requirements:state.evidence[2]?.validation?.parsed?.requirements||[],questions:state.evidence[2]?.validation?.parsed?.questions||[],feedback:$('formFeedback').value.trim()}};
     return {stage,input:stage==='E2'?{text:$('task').value.trim()}: {}};
   }
@@ -128,21 +153,129 @@ function mountLabUI({document:doc=globalThis.document,window:win=globalThis.wind
     if(disposed||state.busy)return;
     if(stage==='E2'&&!state.accepted[0])return;
     if(stage==='E3'&&(!state.accepted[2]||!state.frame))return;
-    const index=stage==='E0'?0:stage==='E2'?2:3;
+    const index=Number(stage.slice(1));
+    if(['E6','E7'].includes(stage)&&!state.accepted[5])return;
     invalidate(index);state.busy=true;controls();show(path==='/run'?'Ожидаем GigaCode. Автоматического повтора нет.':'Обрабатываем…');
     try {
-      const data=await call(path,{...payload(stage),...(path==='/replay'?{raw:$('raw').value}:{})});
+      const request=payload(stage);
+      if(['E6','E7'].includes(stage))await canvas('current',{snapshotId:request.input.snapshot.snapshotId});
       if(disposed)return;
-      const evidence=record({...data,source:path==='/replay'?'replay':path==='/run'?'cli':'prepare',input:payload(stage).input,at:new Date().toISOString()});
+      const data=await call(path,{...request,...(path==='/replay'?{raw:$('raw').value}:{})});
+      if(disposed)return;
+      const evidence=record({...data,source:path==='/replay'?'replay':path==='/run'?'cli':'prepare',input:request.input,at:new Date().toISOString()});
       state.valid[index]=path==='/run'&&data.validation?.valid===true;
       if(state.valid[index])state.evidence[index]=evidence;
       if(stage==='E3'&&state.valid[index])$('formPlan').textContent=planPreview(data.validation.parsed);
+      if(stage==='E6'&&state.valid[index])$('revisionPreview6').textContent=JSON.stringify(data.validation.parsed,null,2);
+      if(stage==='E7'&&state.valid[index])$('flowPreview7').textContent=data.documents.markdown;
       $('status'+index).textContent=path==='/prepare'?(stage==='E0'?'Запрос E0 показан выше. CLI ещё не вызывался.':'Запрос подготовлен, CLI ещё не вызывался.'):path==='/replay'?'Повторная проверка не заменяет приёмку реального вызова.':state.valid[index]?'Структура ответа корректна. Требуется ваша ручная сверка.':'Ответ не прошёл проверку — смотрите диагностику.';
       if(stage==='E3'&&data.validation?.valid===false)$('status3').textContent='План не прошёл проверку: '+data.validation.errors.join(' ');
       show(path==='/prepare'?'Показан запрос с одним выбранным skill.':'Результат доступен в диагностике.');
     }catch(error){if(disposed)return;record({...error.diagnostics,stage,source:path,error:error.message,at:new Date().toISOString()});$('status'+index).textContent=error.message;show(error.message,true);}
     finally{if(!disposed){state.busy=false;controls();}}
   }
+  function canvas(command,input={}){
+    if(state.canvasPending)return Promise.reject(new Error('Операция Pixso уже выполняется.'));
+    const requestId='canvas-'+mountId+'-'+(++state.sequence);
+    return new Promise((resolve,reject)=>{
+      const writes=['apply','revise','rollback'].includes(command);
+      const timer=schedule(()=>{
+        if(state.canvasPending?.requestId!==requestId)return;
+        if(writes){show('Pixso ещё выполняет запись. Дождитесь ответа; повторный запуск заблокирован.',true);return;}
+        state.canvasPending=null;reject(new Error('main.js не ответил за 30 секунд. Проверьте обновление main.js и перезапустите плагин.'));
+      },writes?60000:30000);
+      state.canvasPending={requestId,command,timer,resolve,reject};
+      win.parent.postMessage({pluginMessage:{type:'labCanvas',requestId,command,input}},'*');
+    });
+  }
+  function download(name,content,type){
+    const url=URL.createObjectURL(new Blob([content],{type})),a=doc.createElement('a');urls.add(url);a.href=url;a.download=name;a.click();schedule(()=>{URL.revokeObjectURL(url);urls.delete(url);},1000);
+  }
+  function setSnapshot(snapshot){
+    state.snapshot=snapshot;
+    const options=snapshot.elements.filter(e=>e.editable).map(e=>{const o=doc.createElement('option');o.value=e.id;o.textContent=e.label+' ['+e.component+']';return o;});
+    $('revisionTarget').replaceChildren(...options);
+    $('auditPreview5').textContent=snapshot.elements.map(e=>e.id+' · '+e.component+' · '+e.label+(e.visible?'':' (скрыт)')).join('\n')+'\n\nОграничения:\n'+snapshot.limitations.join('\n');
+  }
+  function mappingPreview(data){
+    const rows=data.choices.map(row=>{
+      const label=doc.createElement('label');label.textContent=row.component;
+      const select=doc.createElement('select');select.dataset.component=row.component;
+      const blank=doc.createElement('option');blank.value='';blank.textContent='Выберите компонент';select.appendChild(blank);
+      for(const c of row.candidates){const o=doc.createElement('option');o.value=c.key;o.textContent=c.label+' · '+c.source+(c.knowledgeName?' · '+c.knowledgeName:'');select.appendChild(o);}
+      select.value=row.selectedKey;select.onchange=()=>controls();label.appendChild(select);return label;
+    });
+    $('bindings4').replaceChildren(...rows);
+    $('preview4').textContent=[...data.warnings,...data.limitations].join('\n');
+  }
+  function bindings(){
+    const out={};for(const select of $('bindings4').querySelectorAll('select'))out[select.dataset.component]=select.value;return out;
+  }
+  async function canvasAction(stage,command,input,done){
+    if(disposed||state.busy)return;
+    state.busy=true;controls();$('status'+stage).textContent='Выполняется в Pixso…';
+    try{
+      const result=await canvas(command,input);if(disposed)return;
+      record({stage:'E'+stage,source:'pixso-'+command,inspection:result,at:new Date().toISOString()});
+      done(result);show('Операция Pixso завершена.');
+    }catch(error){if(disposed)return;record({stage:'E'+stage,source:'pixso-'+command,error:error.message});$('status'+stage).textContent=error.message;show(error.message,true);}
+    finally{if(!disposed){state.busy=false;controls();}}
+  }
+  bind('canvasLibraries','click',requestLibraries);
+  bind('canvasLibrary','change',()=>{state.canvasDraft=null;$('bindings4').replaceChildren();$('status4').textContent='Каталог изменён. Подготовьте сопоставление заново.';controls();});
+  bind('prepare4','click',()=>{
+    if(!state.accepted[3]||state.rootId)return;
+    state.canvasDraft=null;$('bindings4').replaceChildren();
+    canvasAction(4,'prepare',{plan:state.evidence[3].validation.parsed,frameId:state.frame.id,libraryKey:$('canvasLibrary').value||undefined},result=>{state.canvasDraft=result;mappingPreview(result);$('status4').textContent='Проверьте каждое сопоставление и ограничения перед применением.';});
+  });
+  bind('apply4','click',()=>{
+    if(!state.accepted[3]||!state.canvasDraft||state.rootId)return;
+    const input={draftId:state.canvasDraft.draftId,bindings:bindings()};
+    canvasAction(4,'apply',input,result=>{
+      state.rootId=result.rootId;state.accepted[4]=true;state.canvasDraft=null;state.valid[5]=true;
+      state.evidence[4]={plan:state.evidence[3].validation.parsed,result};state.evidence[5]=result;
+      setSnapshot(result.snapshot);$('status4').textContent='Создан отдельный результат. Исходный FRAME сохранён.';$('status5').textContent='Прочитайте макет, ограничения и закрепите E5.';
+    });
+  });
+  bind('rollback4','click',()=>{
+    if(!state.rootId)return;
+    canvasAction(4,'rollback',{},()=>{state.rootId=null;invalidate(4);$('status4').textContent='Результат E4 удалён. Можно повторить применение.';});
+  });
+  bind('audit5','click',()=>{
+    if(!state.accepted[4])return;
+    invalidate(5);
+    canvasAction(5,'audit',{},result=>{setSnapshot(result.snapshot);state.valid[5]=true;state.evidence[5]=result;$('status5').textContent=result.manualChanges?'Прочитаны ручные изменения. Проверьте их и закрепите новый снимок.':'Макет прочитан. Проверьте результат и ограничения.';});
+  });
+  bind('accept5','click',()=>{
+    if(!state.valid[5]||!state.snapshot||!$('review5').value.trim())return;
+    canvasAction(5,'pin',{snapshotId:state.snapshot.snapshotId},result=>{setSnapshot(result.snapshot);state.accepted[5]=true;record({stage:'E5',source:'manual-acceptance',review:$('review5').value.trim(),inspection:result});$('status5').textContent='Текущий макет закреплён. Доступны E6 и E7.';});
+  });
+  bind('review5','input',()=>{state.accepted[5]=false;invalidate(6);});
+  bind('revisionText','input',()=>invalidate(6));
+  bind('revisionTarget','change',()=>invalidate(6));
+  for(const [id,stage,path] of [['prepare6','E6','/prepare'],['run6','E6','/run'],['prepare7','E7','/prepare'],['run7','E7','/run']])bind(id,'click',()=>action(stage,path));
+  bind('apply6','click',()=>{
+    const evidence=state.evidence[6];if(!state.accepted[5]||!state.valid[6]||!evidence?.validation.parsed.changes.length)return;
+    canvasAction(6,'revise',{snapshotId:evidence.input.snapshot.snapshotId,targetIds:evidence.input.targetIds,changes:evidence.validation.parsed.changes},result=>{
+      invalidate(5);setSnapshot(result.snapshot);state.valid[5]=true;state.evidence[5]=result;state.accepted[6]=true;
+      $('status6').textContent='Показанные подписи заменены. Проверьте и закрепите новый E5.';$('status5').textContent='Макет изменён E6 — нужно закрепить новый снимок.';
+    });
+  });
+  bind('accept7','click',()=>{
+    if(!state.accepted[5]||!state.valid[7])return;
+    canvasAction(7,'current',{snapshotId:state.evidence[7].input.snapshot.snapshotId},()=>{state.accepted[7]=true;record({stage:'E7',source:'manual-acceptance',evidence:state.evidence[7]});$('status7').textContent='Граф принят для текущего снимка. Можно скачать документы.';});
+  });
+  bind('download7','click',()=>{
+    if(!state.accepted[7])return;
+    const evidence=state.evidence[7];
+    canvasAction(7,'current',{snapshotId:evidence.input.snapshot.snapshotId},()=>{
+      download('chattodesign-scenario.md',evidence.documents.markdown,'text/markdown');
+      download('chattodesign-userflow.mmd',evidence.documents.mermaid,'text/plain');
+      download('chattodesign-userflow.json',JSON.stringify({snapshot:evidence.input.snapshot,graph:evidence.validation.parsed},null,2),'application/json');
+      $('status7').textContent='Описание, Mermaid и JSON скачаны для проверенного снимка.';
+    });
+  });
+
   bind('health','click',async()=>{
     if(disposed||state.busy)return;state.busy=true;controls();
     $('connectionStatus').textContent='Проверяю связь с мостом…';$('connectionStatus').className='';
@@ -176,6 +309,12 @@ function mountLabUI({document:doc=globalThis.document,window:win=globalThis.wind
     if(disposed||event.source&&event.source!==win.parent)return;
     let data=event.data?.pluginMessage;
     if(typeof data==='string'){try{data=JSON.parse(data);}catch{return;}}
+    if(data?.type==='labCanvasResult'&&state.canvasPending&&data.requestId===state.canvasPending.requestId){
+      const pending=state.canvasPending;state.canvasPending=null;cancelTimer(pending.timer);
+      if(data.command!==pending.command)pending.reject(new Error('Pixso вернул ответ другой операции.'));
+      else if(data.error)pending.reject(new Error(data.error));else pending.resolve(data.result);
+      return;
+    }
     if(data?.type==='labFrameSelected'&&state.frameRequest&&data.requestId===state.frameRequest){
       cancelTimer(inspectionTimer);state.frameRequest=null;state.busy=false;
       if(data.error||!data.frame||typeof data.frame.id!=='string')$('frameStatus').textContent=data.error||'В ответе нет выбранного FRAME.';
@@ -229,7 +368,7 @@ function mountLabUI({document:doc=globalThis.document,window:win=globalThis.wind
   controls();
   function dispose() {
     if(disposed)return;
-    disposed=true;state.pending=null;state.pendingLibrary=null;state.libraryRequest=null;state.frameRequest=null;
+    disposed=true;if(state.canvasPending){state.canvasPending.reject(new Error('Интерфейс закрыт.'));state.canvasPending=null;}state.pending=null;state.pendingLibrary=null;state.libraryRequest=null;state.frameRequest=null;
     win.removeEventListener('message',onMessage);
     for(const cleanup of handlers)cleanup();
     for(const controller of controllers)controller.abort();controllers.clear();

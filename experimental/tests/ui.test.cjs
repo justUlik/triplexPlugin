@@ -182,3 +182,31 @@ test('E2 can be accepted before selecting a FRAME and later frame/library change
   ui.$('loadLibraries').click();await until(()=>ui.$('libraryStatus').textContent==='Libraries unavailable');assert.equal(ui.$('run3').disabled,false);
   assert.equal(ui.calls.filter(call=>call.body.stage==='E2').length,1);assert.deepEqual(ui.errors,[]);
 });
+
+test('real main and built React UI complete E4→E5→E6→E5→E7 and block stale exports',async t=>{
+  const ui=await rendered();t.after(()=>ui.dom.window.close());
+  const {fixture}=require('./helpers/canvas.cjs'),f=fixture();
+  const api={...f.api,showUI(){},ui:{postMessage:message=>ui.win.dispatchEvent(new ui.win.MessageEvent('message',{source:ui.win.parent,data:{pluginMessage:message}}))}};
+  vm.runInNewContext(fs.readFileSync(path.join(root,'main.js'),'utf8'),{pixso:api,__html__:''});
+  ui.win.postMessage=data=>{ui.sent.push(data.pluginMessage);api.ui.onmessage(data.pluginMessage);};
+  await pass0(ui);
+  assert.equal(ui.$('prepare4').disabled,true);assert.equal(ui.$('run7').disabled,true);
+  await click(ui,'selectFrame');input(ui.win,'task','Получатель, адрес и два результата отправки');
+  const req={requirements:['Получатель','Адрес','Исходы'].map((text,i)=>({id:'r'+(i+1),kind:'field',text,sourceRefs:['brief']})),questions:[]};
+  ui.setReply(req);await click(ui,'run2');input(ui.win,'review','Проверены все поля');await click(ui,'accept2');
+  ui.setReply(f.plan);await click(ui,'run3');await click(ui,'accept3');
+  await click(ui,'prepare4');assert.equal(ui.$('bindings4').querySelectorAll('select').length,3);assert.equal(ui.$('apply4').disabled,false);
+  await click(ui,'apply4');assert.equal(f.page.children.length,2);assert.equal(ui.$('run6').disabled,true);
+  input(ui.win,'review5','Сверены Island и отдельные финальные статусы; ограничения приняты');await click(ui,'accept5');assert.equal(ui.$('run7').disabled,false);
+  ui.$('revisionTarget').value='name';ui.$('revisionTarget').dispatchEvent(new ui.win.Event('change'));input(ui.win,'revisionText','Заменить Имя на Получатель');
+  ui.setReply({changes:[{op:'setText',id:'name',text:'Получатель'}],questions:[],limitations:[]});await click(ui,'run6');assert.equal(ui.$('apply6').disabled,false);
+  await click(ui,'apply6');assert.equal(ui.$('run7').disabled,true);assert.match(ui.$('auditPreview5').textContent,/Получатель/);
+  input(ui.win,'review5','Подпись изменена; адрес сохранён');await click(ui,'accept5');
+  ui.setReply({entryId:'form',nodes:[{id:'form',title:'Заявка',kind:'form',itemIds:['name','address'],requirementIds:['r1','r2']},{id:'ok',title:'Отправлено',kind:'status',itemIds:['success'],requirementIds:['r3']},{id:'fail',title:'Отклонено',kind:'status',itemIds:['failure'],requirementIds:['r3']}],edges:[{id:'e1',from:'form',to:'ok',event:'Отправка',condition:'Принято',requirementIds:['r3']},{id:'e2',from:'form',to:'fail',event:'Отказ',condition:'Отклонено',requirementIds:['r3']}],questions:[],limitations:[]});
+  await click(ui,'run7');assert.equal(ui.$('accept7').disabled,false);assert.match(ui.$('flowPreview7').textContent,/Получатель/);
+  await click(ui,'accept7');await click(ui,'download7');assert.equal(ui.blobs.length,3);assert.match(await ui.blobs[0].text(),/Получатель/);
+  f.page.children.find(n=>n.name==='ChatToDesign · E4').x+=10;
+  await click(ui,'download7');assert.equal(ui.blobs.length,3);assert.match(ui.$('status7').textContent,/изменён/);
+  await click(ui,'audit5');assert.equal(ui.$('download7').disabled,true);
+  assert.deepEqual(ui.errors,[]);
+});

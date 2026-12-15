@@ -1276,10 +1276,222 @@ async function labInspect(api, {libraryKey} = {}) {
   if (JSON.stringify(result).length > 500000) throw new Error('Результат E1 превышает 500000 символов. Выберите меньший фрейм/каталог; данные не обрезаны.');
   return result;
 }
+// E4–E6 canvas runtime. All mutable state belongs to this plugin session.
+function labValidateCanvasPlan(plan){
+  const obj=v=>v&&typeof v==='object'&&!Array.isArray(v);
+  const allowed=(v,ks)=>obj(v)&&Object.keys(v).every(k=>ks.includes(k));
+  const txt=(v,n=3000)=>typeof v==='string'&&v.trim()&&v.length<=n;
+  if(!allowed(plan,['groups','items','rules','questions','limitations']))throw new Error('Повреждён план E3.');
+  for(const k of ['groups','items','rules'])if(!Array.isArray(plan[k])||plan[k].length>256)throw new Error('План E3 превышает лимит или повреждён.');
+  for(const k of ['questions','limitations'])if(!Array.isArray(plan[k])||plan[k].length>256||plan[k].some(v=>!txt(v,12000)))throw new Error('Некорректные вопросы/ограничения E3.');
+  if(!plan.items.length)throw new Error('План E3 пуст.');
+  const ids=new Set(),parents=new Map(),types=new Set(labTriplexKnowledge.components.map(c=>c.name));
+  for(const [list,ks] of [[plan.groups,['id','parentId','title','component','requirementIds']],[plan.items,['id','parentId','label','component','description','required','options','requirementIds']]])for(const e of list){
+    if(!allowed(e,ks)||!txt(e.id,128)||ids.has(e.id)||!(e.parentId===null||txt(e.parentId,128))||!Array.isArray(e.requirementIds)||!e.requirementIds.length||e.requirementIds.some(id=>!txt(id,128)))throw new Error('Неверные ID/ссылки/поля E3.');
+    ids.add(e.id);
+  }
+  for(const g of plan.groups){if(!txt(g.title)||g.component!==undefined&&g.component!=='Island')throw new Error('Неверная группа E3.');parents.set(g.id,g.parentId);}
+  for(const [id,parent] of parents){const seen=new Set([id]);let next=parent;while(next!==null){if(!parents.has(next)||seen.has(next))throw new Error('Цикл или отсутствующий родитель E3.');seen.add(next);next=parents.get(next);}}
+  for(const i of plan.items){
+    if(!txt(i.label)||!types.has(i.component)||i.parentId!==null&&!parents.has(i.parentId)||i.description!==undefined&&!txt(i.description,6000)||i.required!==undefined&&typeof i.required!=='boolean')throw new Error('Неверный элемент E3.');
+    if(i.options!==undefined&&(!Array.isArray(i.options)||i.options.length>256||i.options.some(o=>!allowed(o,['value','label'])||!txt(o.value,500)||!txt(o.label,1000))))throw new Error('Неверные варианты E3.');
+  }
+  for(const r of plan.rules){
+    if(!allowed(r,['id','kind','text','targets','requirementIds'])||!txt(r.id,128)||ids.has(r.id)||!txt(r.text,12000)||!['visibility','validation','outcome','other'].includes(r.kind)||!Array.isArray(r.targets)||r.targets.some(id=>!ids.has(id))||!Array.isArray(r.requirementIds)||!r.requirementIds.length)throw new Error('Неверное правило E3.');
+    ids.add(r.id);
+  }
+  if(JSON.stringify(plan).length>250000)throw new Error('План слишком велик для E4.');
+}
+function labCanvasTree(node){
+  let count=0;
+  const seen=new Set();
+  function visit(n,depth){
+    if(!n||n.removed||depth>100||++count>5000||seen.has(n.id))throw new Error('Макет удалён или превышает лимит снимка E4 (5000 узлов/100 уровней).');
+    seen.add(n.id);
+    const out={id:n.id,type:n.type};
+    for(const k of ['name','x','y','width','height','visible','locked','rotation','opacity','fills','strokes','effects','cornerRadius','characters','fontName','fontSize','textAlignHorizontal','componentProperties','layoutMode','itemSpacing','paddingTop','paddingBottom','paddingLeft','paddingRight','relativeTransform','constraints','primaryAxisSizingMode','counterAxisSizingMode','primaryAxisAlignItems','counterAxisAlignItems','layoutAlign','layoutGrow','layoutPositioning','blendMode','strokeWeight','strokeAlign','dashPattern','topLeftRadius','topRightRadius','bottomLeftRadius','bottomRightRadius','isMask','fillStyleId','strokeStyleId','effectStyleId','textStyleId','textStyles','letterSpacing','lineHeight','textCase','textDecoration','paragraphSpacing','textAutoResize','hyperlink']){
+      const v=n[k];if(v!==undefined)out[k]=typeof v==='symbol'?String(v):v;
+    }
+    if(n.children)out.children=n.children.map(c=>visit(c,depth+1));
+    return out;
+  }
+  const result=JSON.stringify(visit(node,0));
+  if(result.length>1000000)throw new Error('Снимок холста превышает 1 МБ.');
+  return result;
+}
+function labCreateCanvasRuntime(api){
+  let busy=false,sequence=0,draft=null,active=null;
+  const session=Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
+  const uid=kind=>kind+'-'+session+'-'+(++sequence);
+  const find=id=>api.getNodeById(id);
+  function target(id){const n=find(id);if(!n||n.type!=='FRAME'||n.removed||n.locked)throw new Error('Целевой FRAME недоступен или заблокирован.');return n;}
+  function sourceCurrent(d){
+    if(api.currentPage.id!==d.pageId||api.currentPage.selection.length!==1||api.currentPage.selection[0].id!==d.frameId||labCanvasTree(target(d.frameId))!==d.sourceStamp)throw new Error('Исходный FRAME, страница или выделение изменились. Подготовьте E4 заново.');
+  }
+  function activeCurrent(snapshotId,requirePinned=true){
+    if(!active||active.root.removed||active.root.parent?.id!==active.pageId||api.currentPage.id!==active.pageId)throw new Error('Результат E4 недоступен на текущей странице.');
+    if(snapshotId!==undefined&&(active.snapshot?.snapshotId!==snapshotId||requirePinned&&!active.snapshot.pinned))throw new Error('Снимок E5 устарел или не закреплён.');
+    if(snapshotId!==undefined&&labCanvasTree(active.root)!==active.snapshotStamp)throw new Error('Макет изменён после снимка E5. Прочитайте и закрепите его заново.');
+    return active;
+  }
+  function snapshotCurrent(id,pinned=true){if(typeof id!=='string'||!id.trim())throw new Error('Нужен ID актуального снимка E5.');return activeCurrent(id,pinned);}
+  function registry(a){
+    const inside=node=>{let current=node;for(let depth=0;current&&depth<=100;depth++,current=current.parent)if(current.id===a.root.id)return true;return false;};
+    return a.entries.map(e=>{const n=find(e.nodeId),label=find(e.labelId);if(!n||n.removed||!label||label.removed||!inside(n)||!inside(label))throw new Error('Один из управляемых элементов удалён. Повторите E4.');return {id:e.id,nodeId:n.id,component:e.component,label:label.characters,editable:label.type==='TEXT',visible:n.visible!==false};});
+  }
+  function audit(){
+    const a=activeCurrent();
+    const elements=registry(a),stamp=labCanvasTree(a.root);
+    const manualChanges=stamp!==a.writeStamp;
+    a.hasManualChanges=Boolean(a.hasManualChanges||manualChanges);
+    a.snapshot={snapshotId:uid('snapshot'),rootId:a.root.id,pinned:false,elements,limitations:[...a.limitations]};
+    a.snapshotStamp=stamp;
+    return {snapshot:a.snapshot,manualChanges,rootId:a.root.id,checks:{elementsPresent:true,treeReadable:true,sourcePreserved:find(a.frameId)&&labCanvasTree(find(a.frameId))===a.sourceStamp},warnings:a.limitations};
+  }
+  async function prepare(input){
+    draft=null;
+    labValidateCanvasPlan(input.plan);
+    const frame=target(input.frameId),page=api.currentPage;
+    if(page.selection.length!==1||page.selection[0].id!==frame.id)throw new Error('Для E4 выделите исходный FRAME.');
+    const d={id:uid('draft'),frameId:frame.id,pageId:page.id,sourceStamp:labCanvasTree(frame),plan:JSON.parse(JSON.stringify(input.plan)),components:new Map()};
+    const candidates=new Map(),add=(component,source,knowledgeName,name=component.name)=>{
+      if(!component?.key)return;
+      if(!candidates.has(component.key))candidates.set(component.key,{key:component.key,label:name||component.key,source,knowledgeName});
+      if(source==='local')d.components.set(component.key,component);
+    };
+    let scanned=0;
+    function scan(n,depth=0){
+      if(depth>100||++scanned>5000)throw new Error('На странице слишком много узлов для E4. Используйте отдельную страницу теста.');
+      if(n.type==='COMPONENT')add(n,'local',labKnowledge(n.name)?.name||labKnowledge(n.parent?.name)?.name);
+      if(n.type==='INSTANCE'&&n.mainComponent)add(n.mainComponent,'local',labKnowledge(n.mainComponent.name)?.name||labKnowledge(n.mainComponent.parent?.name)?.name);
+      for(const child of n.children||[])scan(child,depth+1);
+    }
+    scan(page);
+    const warnings=[];
+    try{
+      if(typeof api.getLibraryListAsync!=='function'||typeof api.getLibraryByKeyAsync!=='function')throw new Error('API библиотеки недоступен.');
+      const libraries=await labLibraries(api);
+      const lib=input.libraryKey?libraries.find(l=>l.key===input.libraryKey):libraries.length===1?libraries[0]:null;
+      if(input.libraryKey&&!lib)throw new Error('Выбранная библиотека больше не подключена.');
+      if(lib){const data=await api.getLibraryByKeyAsync(lib.key);for(const c of labCatalog(data?.componentList,lib.key).filter(c=>c.type!=='COMPONENT_SET'))add(c,'library',c.knowledgeName,c.name);}
+      else if(libraries.length>1)warnings.push('Подключено несколько библиотек. Для загрузки каталога выберите одну в E4; локальные компоненты доступны отдельно.');
+    }catch(error){if(input.libraryKey)throw error;warnings.push('Каталог не прочитан; доступны локальные компоненты: '+error.message);}
+    sourceCurrent(d);
+    const types=[...new Set([...d.plan.groups.filter(g=>g.component).map(g=>g.component),...d.plan.items.map(i=>i.component)])];
+    d.candidates=candidates;draft=d;
+    const choices=types.map(component=>{const exact=[...candidates.values()].filter(c=>c.knowledgeName===component);return {component,selectedKey:exact.length===1?exact[0].key:'',candidates:[...candidates.values()].filter(c=>!c.knowledgeName||c.knowledgeName===component).map(({key,label,source,knowledgeName})=>({key,label,source,knowledgeName})).sort((a,b)=>Number(b.knowledgeName===component)-Number(a.knowledgeName===component))};});
+    if(JSON.stringify(choices).length>500000){draft=null;throw new Error('Список сопоставлений E4 превышает 500000 символов. Используйте страницу с локальными компонентами или меньший каталог. Данные не обрезаны.');}
+    return {draftId:d.id,frameId:frame.id,choices,warnings,limitations:['Island создаётся из выбранного компонента с отсоединением экземпляра и заменой его содержимого.','Подписи и пояснения размещаются отдельными текстовыми слоями рядом с экземплярами. Варианты, required и options остаются в плане; интерактивность и бизнес-правила не исполняются.','Каждый StatusTracker размещается на отдельном экране результата. Исходный FRAME сохраняется.','Откат и реестр доступны в текущем сеансе плагина.']};
+  }
+  async function apply(input){
+    const d=draft;
+    if(!d||input.draftId!==d.id)throw new Error('Сначала подготовьте актуальное сопоставление E4.');
+    if(active?.root.removed)active=null;
+    if(active)throw new Error('В сеансе уже есть результат E4. Для новой генерации сначала откатите его.');
+    if(!input.bindings||typeof input.bindings!=='object'||Array.isArray(input.bindings))throw new Error('Нет сопоставлений E4.');
+    sourceCurrent(d);
+    const types=[...new Set([...d.plan.groups.filter(g=>g.component).map(g=>g.component),...d.plan.items.map(i=>i.component)])];
+    if(Object.keys(input.bindings).some(k=>!types.includes(k)))throw new Error('Неизвестный тип сопоставления E4.');
+    const components=new Map();
+    for(const type of types){
+      const key=input.bindings[type];if(!d.candidates.has(key))throw new Error('Выберите реальный компонент для '+type+'.');
+      const known=d.candidates.get(key).knowledgeName;if(known&&known!==type)throw new Error('Компонент '+known+' не соответствует типу '+type+'.');
+      let c=d.components.get(key);
+      if(!c)c=await api.importComponentByKeyAsync(key);
+      sourceCurrent(d);
+      if(c?.type!=='COMPONENT'||typeof c.createInstance!=='function')throw new Error('Не удалось импортировать '+type+'.');
+      components.set(type,c);
+    }
+    const fonts=await api.listAvailableFontsAsync();sourceCurrent(d);
+    const font=fonts.map(f=>f.fontName).find(f=>f.family==='Inter'&&f.style==='Regular')||fonts.map(f=>f.fontName).find(f=>f.style==='Regular');
+    if(!font)throw new Error('Нет доступного обычного шрифта для подписей E4.');
+    await api.loadFontAsync(font);sourceCurrent(d);
+    let root;
+    const created=[];
+    function own(node){created.push(node);return node;}
+    try{
+      root=own(api.createFrame());root.name='ChatToDesign · E4';root.fills=[];root.clipsContent=false;
+      const frame=target(d.frameId),width=Math.max(360,frame.width||800);
+      root.x=(frame.absoluteTransform?.[0]?.[2]??frame.x??0)+(frame.width||800)+64;root.y=frame.absoluteTransform?.[1]?.[2]??frame.y??0;
+      api.currentPage.appendChild(root);
+      const entries=[],groups=new Map(),cursors=new Map(),warnings=[];
+      function makeFrame(parent,name,x=0){const n=own(api.createFrame());n.name=name;n.fills=[];n.clipsContent=false;parent.appendChild(n);n.x=x;n.y=0;n.resize(width,Math.max(120,frame.height||708));cursors.set(n.id,24);return n;}
+      function makeText(parent,value,y){const n=own(api.createText());n.fontName=font;n.fontSize=14;n.characters=value;parent.appendChild(n);n.x=24;n.y=y;n.resize(Math.max(100,parent.width-48),Math.max(24,n.height||24));n.textAutoResize='HEIGHT';return n;}
+      const form=makeFrame(root,'Исходная форма');
+      function cursor(n){return cursors.get(n.id)||24;}
+      function finish(n,y){cursors.set(n.id,y);if(n.height<y+24)n.resize(n.width,y+24);}
+      function group(g){
+        if(groups.has(g.id))return groups.get(g.id);
+        const parent=g.parentId===null?form:group(d.plan.groups.find(p=>p.id===g.parentId));
+        let n;
+        if(g.component){const instance=own(components.get('Island').createInstance());n=own(instance.detachInstance());for(const child of [...n.children])child.remove();}
+        else n=own(api.createFrame());
+        parent.appendChild(n);n.name=g.title;n.x=24;n.y=cursor(parent);n.clipsContent=false;n.resize(Math.max(200,parent.width-48),80);cursors.set(n.id,24);groups.set(g.id,n);
+        const title=makeText(n,g.title,24);entries.push({id:g.id,nodeId:n.id,labelId:title.id,component:g.component||'Group'});finish(n,24+title.height+16);finish(parent,n.y+n.height+24);return n;
+      }
+      d.plan.groups.forEach(group);
+      let statusIndex=0;
+      for(const item of d.plan.items){
+        const isStatus=item.component==='StatusTracker';
+        const parent=isStatus?makeFrame(root,'Результат · '+item.label,(++statusIndex)*(width+64)):item.parentId===null?form:groups.get(item.parentId);
+        const label=makeText(parent,item.label,cursor(parent));
+        const instance=own(components.get(item.component).createInstance());parent.appendChild(instance);instance.name=item.component+' · '+item.label;instance.x=24;instance.y=label.y+label.height+8;
+        entries.push({id:item.id,nodeId:instance.id,labelId:label.id,component:item.component});
+        let next=instance.y+instance.height+16;
+        if(item.description){const note=makeText(parent,item.description,next);next=note.y+note.height+16;}
+        if(item.options?.length)warnings.push(item.label+': варианты выбора сохранены в плане, но не установлены в экземпляре.');
+        finish(parent,next);
+      }
+      // Grow and reflow nested groups after their contents are placed.
+      function reflow(parent){let y=24;for(const child of parent.children||[]){if([...groups.values()].includes(child))reflow(child);child.y=y;y+=child.height+16;}if(parent.height<y+24)parent.resize(parent.width,y+24);}
+      reflow(form);
+      const maxHeight=Math.max(...root.children.map(n=>n.height));root.resize((statusIndex+1)*(width+64)-64,maxHeight);
+      sourceCurrent(d);
+      active={root,frameId:d.frameId,pageId:d.pageId,sourceStamp:d.sourceStamp,entries,limitations:[...warnings,'Подписи — отдельные редактируемые слои. Варианты компонентов, options, required и условия показа не исполняются.','Альтернативные финальные статусы находятся на отдельных экранах.','Реестр описывает созданные подписи; произвольные внутренние ручные правки компонентов проверяются человеком.','Реестр и откат доступны до закрытия плагина.']};
+      active.writeStamp=labCanvasTree(root);draft=null;
+      return {rootId:root.id,created:true,...audit()};
+    }catch(error){for(const node of created.reverse())if(!node.removed)try{node.remove();}catch{}active=null;throw error;}
+  }
+  function pin(input){const a=snapshotCurrent(input.snapshotId,false);a.snapshot={...a.snapshot,pinned:true};return {snapshot:a.snapshot,rootId:a.root.id};}
+  function current(input){const a=snapshotCurrent(input.snapshotId);registry(a);return {snapshot:a.snapshot,rootId:a.root.id};}
+  function rollback(){
+    if(active?.root.removed){active=null;draft=null;return {rolledBack:true,alreadyRemoved:true};}
+    const a=activeCurrent();
+    if(a.hasManualChanges||labCanvasTree(a.root)!==a.writeStamp)throw new Error('В результате есть ручные изменения. Откат не удалит их: сохраните нужное и удалите результат вручную.');
+    a.root.remove();active=null;draft=null;return {rolledBack:true};
+  }
+  async function revise(input){
+    const a=snapshotCurrent(input.snapshotId);
+    if(!Array.isArray(input.changes)||!input.changes.length||input.changes.length>32||!Array.isArray(input.targetIds)||!input.targetIds.length||new Set(input.targetIds).size!==input.targetIds.length)throw new Error('Пустая или неверная правка E6.');
+    const updates=[],ids=new Set();
+    for(const c of input.changes){
+      const entry=a.entries.find(e=>e.id===c.id);
+      if(!c||Object.keys(c).some(k=>!['op','id','text'].includes(k))||c.op!=='setText'||!input.targetIds.includes(c.id)||ids.has(c.id)||!entry||typeof c.text!=='string'||!c.text.trim()||c.text.length>3000)throw new Error('Операция E6 вне подтверждённой области.');
+      ids.add(c.id);const node=find(entry.labelId);if(node?.type!=='TEXT')throw new Error('Подпись E6 больше недоступна.');updates.push({node,before:node.characters,after:c.text,beforeHeight:node.height});
+    }
+    for(const u of updates){const fonts=typeof u.node.getRangeAllFontNames==='function'&&u.node.characters.length?u.node.getRangeAllFontNames(0,u.node.characters.length):[u.node.fontName];for(const font of fonts){if(!font||typeof font.family!=='string')throw new Error('Не удалось определить шрифт подписи E6.');await api.loadFontAsync(font);}}
+    snapshotCurrent(input.snapshotId);
+    try{for(const u of updates){u.node.characters=u.after;const next=(u.node.parent?.children||[]).filter(n=>n.id!==u.node.id&&n.visible!==false&&n.y>=u.node.y+u.beforeHeight).sort((a,b)=>a.y-b.y)[0];if(next&&u.node.y+u.node.height+4>next.y)throw new Error('Новая подпись не помещается без изменения макета. Сократите текст или измените расположение вручную.');}}
+    catch(error){for(const u of updates)try{u.node.characters=u.before;}catch{}throw error;}
+    a.writeStamp=labCanvasTree(a.root);return {revised:true,...audit()};
+  }
+  return {async run(command,input={}){
+    if(busy)throw new Error('Операция с холстом уже выполняется.');busy=true;
+    try{if(command==='prepare')return await prepare(input);if(command==='apply')return await apply(input);if(command==='audit')return audit();if(command==='pin')return pin(input);if(command==='current')return current(input);if(command==='rollback')return rollback();if(command==='revise')return await revise(input);throw new Error('Неизвестная операция холста.');}
+    finally{busy=false;}
+  }};
+}
+
 if (typeof pixso !== 'undefined') {
-  pixso.showUI(__html__, {width:620,height:900,title:'ChatToDesign · лаборатория E0–E2'});
+  pixso.showUI(__html__, {width:620,height:900,title:'ChatToDesign · лаборатория E0–E7'});
   let labBusy = false;
+  const labCanvas=labCreateCanvasRuntime(pixso);
   pixso.ui.onmessage = async message => {
+    if(message?.type==='labCanvas'){
+      try{const result=await labCanvas.run(message.command,message.input);pixso.ui.postMessage({type:'labCanvasResult',requestId:message.requestId,command:message.command,result});}
+      catch(error){pixso.ui.postMessage({type:'labCanvasResult',requestId:message.requestId,command:message.command,error:error.message});}
+      return;
+    }
     if(message?.type==='labSelectFrame'){
       try{pixso.ui.postMessage({type:'labFrameSelected',requestId:message.requestId,frame:labSelectFrame(pixso)});}
       catch(error){pixso.ui.postMessage({type:'labFrameSelected',requestId:message.requestId,error:error.message});}
@@ -1298,4 +1510,4 @@ if (typeof pixso !== 'undefined') {
     finally { labBusy = false; }
   };
 }
-if (typeof module !== 'undefined') module.exports = {labCatalog,labInspect,labLibraries,labSelectFrame};
+if (typeof module !== 'undefined') module.exports = {labCatalog,labInspect,labLibraries,labSelectFrame,labCreateCanvasRuntime,labCanvasTree,labValidateCanvasPlan};
