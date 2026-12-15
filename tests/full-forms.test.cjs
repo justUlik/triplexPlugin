@@ -49,6 +49,20 @@ function fixture() {
   return {ctx,run:s=>vm.runInContext(s,ctx),root,body,page,components,messages,requests,node,all,setFail:f=>{fail=f;}};
 }
 function plan() {return {reply:'Форма заявки',groups:[{id:'recipient',title:'Получатель'},{id:'service',title:'Услуга'}],items:[{id:'name',parentId:'recipient',key:'text',component:'TextField',text:'Имя получателя',placeholder:'Как к вам обращаться',value:''},{id:'amount',parentId:'service',key:'number',component:'NumberField',text:'Количество',value:''},{id:'submit',parentId:'service',key:'button',component:'Button',text:'Отправить заявку'}]};}
+test('compact form request keeps every key and purpose without duplicate catalog columns',async()=>{
+  const a=fixture();await a.run("featureForms.request({task:'Новая форма',mode:'create'})");
+  const prompt=a.requests.at(-1).prompt;
+  const lines=prompt.split('\n');
+  const data=lines.map(line=>{try{return JSON.parse(line);}catch{return null;}}).find(value=>value?.catalog);
+  assert.equal(data.catalog.length,4);
+  assert.deepEqual(Array.from(data.catalog.map(row=>row.key)).sort(),['button','island','number','text']);
+  assert.ok(data.catalog.every(row=>row.component&&!Object.hasOwn(row,'id')));
+  assert.equal(typeof data.requirements,'object');
+  const knowledge=JSON.parse(lines.at(-1)).triplexKnowledge;
+  assert.equal(knowledge.components.length,4);
+  assert.ok(knowledge.components.every(row=>row.use));
+  assert.equal(knowledge.distinctions,undefined);
+});
 test('message text maps to a real display property without assigning input field metadata',()=>{
   const a=fixture();
   a.run(`globalThis.notice={name:'AlertContext',type:'COMPONENT',componentPropertyDefinitions:{'Message#notice':{type:'TEXT',defaultValue:''}}}`);
