@@ -4,7 +4,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 const root=path.join(__dirname,'..');
 test('experimental folder matches the laboratory layout and the built UI is standalone',()=>{
-  for(const file of ['package.json','package-lock.json','bridge.mjs','cli-profile.json','cli-runtime.mjs','core.mjs','main.js','manifest.json','README.md','knowledge/triplex-components.json','scripts/sync-triplex-knowledge.mjs','ui/app.css','ui/App.jsx','ui/index.jsx','ui/ui.html','ui/ui.js']){
+  for(const file of ['package.json','package-lock.json','bridge.mjs','cli-profile.json','cli-runtime.mjs','core.mjs','form-plan.mjs','main.js','manifest.json','README.md','knowledge/triplex-components.json','scripts/sync-triplex-knowledge.mjs','ui/app.css','ui/App.jsx','ui/index.jsx','ui/ui.html','ui/ui.js']){
     assert.equal(fs.existsSync(path.join(root,file)),true,file);
   }
   const manifest=JSON.parse(fs.readFileSync(path.join(root,'manifest.json'),'utf8'));

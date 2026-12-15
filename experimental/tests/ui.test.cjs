@@ -113,7 +113,7 @@ test('ambiguous libraries offer an explicit E1 choice without disconnecting libr
   receive(ui,request.requestId,{result:{readOnly:true,frame:{id:'f'},catalog:{key:'components',name:'1 components'},librarySelection:{key:'components',method:'explicit'}}});
   await click(ui,'accept1');input(ui.win,'task','Доставка по адресу');assert.equal(ui.$('run2').disabled,false);
   ui.$('library').value='icons';ui.$('library').dispatchEvent(new ui.win.Event('change',{bubbles:true}));
-  assert.equal(ui.$('run2').disabled,true);assert.equal(ui.$('accept1').disabled,true);assert.equal(ui.$('inspect').disabled,false);
+  assert.equal(ui.$('run2').disabled,false);assert.equal(ui.$('accept1').disabled,true);assert.equal(ui.$('inspect').disabled,false);
   assert.match(ui.$('status0').textContent,/Принято/);assert.equal(ui.runnerCalls,1);
   assert.deepEqual(ui.errors,[]);
 });
@@ -148,4 +148,37 @@ test('real main lists libraries without a FRAME and the rendered UI selects them
   pixso.currentPage.selection=[{id:'frame',type:'FRAME',name:'Form',children:[]}];ui.$('inspect').click();
   await until(()=>!ui.$('accept1').disabled);
   assert.deepEqual(catalogReads,['components']);assert.match(ui.$('status1').textContent,/1 components/);assert.deepEqual(errors,[]);
+});
+
+test('FRAME selection reaches E2 and E3 with broken library APIs, and edits invalidate dependent plans',async t=>{
+  const ui=await rendered();t.after(()=>ui.dom.window.close());let libraryCalls=0;
+  const pixso={currentPage:{selection:[{id:'plain',type:'FRAME',name:'Plain frame',width:600,height:400}]},showUI(){},getLibraryListAsync(){libraryCalls++;throw new Error('Unavailable');},getLibraryByKeyAsync(){libraryCalls++;throw new Error('Unavailable');},ui:{postMessage:data=>ui.win.dispatchEvent(new ui.win.MessageEvent('message',{source:ui.win.parent,data:{pluginMessage:data}}))}};
+  vm.runInNewContext(fs.readFileSync(path.join(root,'main.js'),'utf8'),{pixso,__html__:''});
+  ui.win.postMessage=packet=>pixso.ui.onmessage(packet.pluginMessage);
+  ui.$('selectFrame').click();await until(()=>ui.$('frameStatus').textContent.includes('Plain frame'));
+  await pass0(ui);input(ui.win,'task','Имя обязательно.');
+  assert.equal(ui.$('run2').disabled,false);ui.setReply(requirements('Имя обязательно.'));await click(ui,'run2');
+  input(ui.win,'review','Полнота проверена');await click(ui,'accept2');assert.equal(ui.$('run3').disabled,false);
+  const plan={groups:[],items:[{id:'name',parentId:null,component:'TextField',label:'Имя',required:true,requirementIds:['r1']}],rules:[],questions:[],limitations:[]};
+  ui.setReply(plan);await click(ui,'run3');assert.equal(ui.$('accept3').disabled,false);assert.match(ui.$('formPlan').textContent,/TextField/);
+  assert.equal(ui.calls.at(-1).body.stage,'E3');assert.equal(ui.calls.at(-1).body.input.frame.id,'plain');assert.equal(libraryCalls,0);
+  await click(ui,'accept3');assert.match(ui.$('status3').textContent,/Принято/);
+  input(ui.win,'formFeedback','Уточнить подпись');assert.equal(ui.$('accept3').disabled,true);assert.equal(ui.$('run3').disabled,false);
+  input(ui.win,'task','Другая задача');assert.equal(ui.$('run3').disabled,true);
+  pixso.currentPage.selection=[];ui.$('selectFrame').click();await until(()=>!ui.$('health').disabled);assert.match(ui.$('frameStatus').textContent,/Выделите один FRAME/);assert.equal(ui.$('run2').disabled,false);assert.equal(ui.$('run3').disabled,true);
+  assert.deepEqual(ui.errors,[]);
+});
+
+test('E2 can be accepted before selecting a FRAME and later frame/library changes keep its result',async t=>{
+  const ui=await rendered();t.after(()=>ui.dom.window.close());await pass0(ui);
+  input(ui.win,'task','Название заявки обязательно.');ui.setReply(requirements('Название заявки обязательно.'));
+  assert.equal(ui.$('run2').disabled,false);await click(ui,'run2');input(ui.win,'review','Проверено');await click(ui,'accept2');
+  assert.equal(ui.$('run3').disabled,true);
+  const pixso={currentPage:{selection:[{id:'one',type:'FRAME',name:'First',width:600,height:400}]},showUI(){},getLibraryListAsync:async()=>{throw new Error('Libraries unavailable');},ui:{postMessage:data=>ui.win.dispatchEvent(new ui.win.MessageEvent('message',{source:ui.win.parent,data:{pluginMessage:data}}))}};
+  vm.runInNewContext(fs.readFileSync(path.join(root,'main.js'),'utf8'),{pixso,__html__:''});ui.win.postMessage=packet=>pixso.ui.onmessage(packet.pluginMessage);
+  await click(ui,'selectFrame');assert.equal(ui.$('run3').disabled,false);assert.match(ui.$('status2').textContent,/Принято/);
+  pixso.currentPage.selection=[{id:'two',type:'FRAME',name:'Second',width:800,height:500}];await click(ui,'selectFrame');
+  assert.equal(ui.$('run3').disabled,false);assert.match(ui.$('frameStatus').textContent,/Second/);assert.match(ui.$('status2').textContent,/Принято/);
+  ui.$('loadLibraries').click();await until(()=>ui.$('libraryStatus').textContent==='Libraries unavailable');assert.equal(ui.$('run3').disabled,false);
+  assert.equal(ui.calls.filter(call=>call.body.stage==='E2').length,1);assert.deepEqual(ui.errors,[]);
 });

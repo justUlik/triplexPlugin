@@ -112,7 +112,7 @@ test('HTTP auth, origin, methods, body budgets and stage allowlist reject before
   assert.equal((await call({},{rawBody:'{broken'})).status,400);
   assert.equal((await call({},{rawBody:'[]'})).status,400);
   assert.equal((await call({},{rawBody:'x'.repeat(1024*1024+1)})).status,413);
-  for(const stage of ['E1','E3','E4','E5','E6','E7'])assert.equal((await call({stage},{url:'/run'})).status,400);
+  for(const stage of ['E1','E4','E5','E6','E7'])assert.equal((await call({stage},{url:'/run'})).status,400);
   const options=await call({},{method:'OPTIONS',auth:false});assert.equal(options.status,204);assert.equal(options.headers['Access-Control-Allow-Private-Network'],'true');
   assert.equal(calls,0);
 });
@@ -137,7 +137,7 @@ test('run is single-flight, health remains available and failure releases lock',
 
 test('future skills are concise versioned project assets but unavailable to runtime loader',async()=>{
   const {loadSkill}=await core;
-  for(const name of ['plan-form','revise-form','plan-userflow']) {
+  for(const name of ['revise-form','plan-userflow']) {
     const source=fs.readFileSync(path.join(__dirname,'..','skills',name,'SKILL.md'),'utf8');
     assert.match(source,new RegExp('name: '+name));assert.match(source,/version: 0\.1\.0/);assert.match(source,/disable-model-invocation: true/);
     assert.equal(source.split('\n').length<500,true);assert.throws(()=>loadSkill(name));

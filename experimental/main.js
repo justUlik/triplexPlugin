@@ -1139,6 +1139,11 @@ const labTriplexKnowledge = {
 // Independent, read-only Pixso surface. No canvas/storage mutation in E0–E2.
 function labText(value, max = 500) { return typeof value === 'string' ? value.slice(0, max) : ''; }
 const labLibraryProtocol='libraries-v2';
+function labSelectFrame(api){
+  const selection=api.currentPage.selection||[];
+  if(selection.length!==1||selection[0].type!=='FRAME'||selection[0].removed)throw new Error('Выделите один FRAME на текущей странице. Библиотека для этого шага не нужна.');
+  const frame=selection[0];return {id:frame.id,name:labText(frame.name),width:frame.width,height:frame.height};
+}
 async function labLibraries(api,diagnostics){
   if(typeof api.getLibraryListAsync!=='function')throw new Error('Pixso API не предоставляет чтение подключённых библиотек.');
   const listed=await api.getLibraryListAsync();
@@ -1275,6 +1280,11 @@ if (typeof pixso !== 'undefined') {
   pixso.showUI(__html__, {width:620,height:900,title:'ChatToDesign · лаборатория E0–E2'});
   let labBusy = false;
   pixso.ui.onmessage = async message => {
+    if(message?.type==='labSelectFrame'){
+      try{pixso.ui.postMessage({type:'labFrameSelected',requestId:message.requestId,frame:labSelectFrame(pixso)});}
+      catch(error){pixso.ui.postMessage({type:'labFrameSelected',requestId:message.requestId,error:error.message});}
+      return;
+    }
     if(message?.type==='labListLibraries'){
       try{const diagnostics={};const libraries=await labLibraries(pixso,diagnostics);pixso.ui.postMessage({type:'labLibraries',requestId:message.requestId,runtimeRevision:labLibraryProtocol,libraries,librariesJson:JSON.stringify(libraries),libraryDiagnostics:diagnostics});}
       catch(error){pixso.ui.postMessage({type:'labLibraries',requestId:message.requestId,runtimeRevision:labLibraryProtocol,error:error.message});}
@@ -1288,4 +1298,4 @@ if (typeof pixso !== 'undefined') {
     finally { labBusy = false; }
   };
 }
-if (typeof module !== 'undefined') module.exports = {labCatalog,labInspect,labLibraries};
+if (typeof module !== 'undefined') module.exports = {labCatalog,labInspect,labLibraries,labSelectFrame};
