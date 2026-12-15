@@ -13,7 +13,12 @@ test('experimental folder matches the laboratory layout and the built UI is stan
   const template=fs.readFileSync(path.join(root,'ui','ui.html'),'utf8');
   assert.match(template,/<div id="root"><\/div>/);
   assert.doesNotMatch(template,/<script/);
-  const built=fs.readFileSync(path.join(root,'ui','ui.built.html'),'utf8');
+  const builtManifest=JSON.parse(fs.readFileSync(path.join(root,'manifest.built.json'),'utf8'));
+  assert.equal(builtManifest.main,manifest.main);
+  assert.equal(builtManifest.id,manifest.id);
+  assert.equal(builtManifest.ui,'./ui/ui.built.html');
+  const built=fs.readFileSync(path.resolve(root,builtManifest.ui),'utf8');
+  assert.match(built,/<script>/);
   assert.match(built,/button\.primary/);
   assert.match(built,/43128/);
   assert.doesNotMatch(built,/<script[^>]+src=/);

@@ -1,0 +1,6 @@
+{
+  "name": "ChatToDesign · лаборатория",
+  "id": "triplex-screen-builder-experimental-local",
+  "main": "./main.js",
+  "ui": "./ui/ui.built.html"
+}

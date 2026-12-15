@@ -87,6 +87,23 @@ test('UI ignores a stale Pixso response and refuses invalid CLI answers',async()
   ui.queue.push({data:answer('E0',false)});await ui.click('run0');assert.equal(ui.elements.accept0.disabled,true);assert.equal(ui.elements.inspect.disabled,true);
 });
 
+test('bridge check has its own visible status and prepared E0 prompt appears beside its button',async()=>{
+  const ui=uiFixture();ui.input('token','secret');
+  ui.queue.push({data:answer('E0')});await ui.click('prepare0');
+  assert.equal(ui.calls.at(-1).url.endsWith('/prepare'),true);
+  assert.equal(ui.elements.prompt0Preview.hidden,false);assert.equal(ui.elements.prompt0Preview.open,true);
+  assert.equal(ui.elements.prompt0Text.textContent,'SKILL E0');
+  ui.queue.push({data:{ok:true,service:'ChatToDesign experimental'}});await ui.click('health');
+  assert.equal(ui.calls.at(-1).url.endsWith('/health'),true);
+  assert.match(ui.elements.connectionStatus.textContent,/Мост отвечает/);
+  assert.match(ui.elements.status0.textContent,/Связь с мостом проверена/);
+  assert.doesNotMatch(ui.elements.status0.textContent,/Запрос.*подготовлен/);
+  assert.equal(ui.elements.accept0.disabled,true);
+  ui.queue.push({data:{...answer('E0'),prompt:'Another prepared request'}});await ui.click('prepare0');
+  assert.equal(ui.elements.prompt0Text.textContent,'Another prepared request');
+  assert.equal(ui.calls.filter(call=>call.url.endsWith('/run')).length,0);
+});
+
 test('remount drops the previous controller and ignores its Pixso reply',async()=>{
   const ui=uiFixture();
   await pass0(ui);await ui.click('inspect');

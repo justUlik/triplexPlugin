@@ -14,6 +14,8 @@ function mountLabUI({document:doc=globalThis.document,window:win=globalThis.wind
   const state = {busy:false,accepted:[false,false,false],valid:[false,false,false],evidence:[null,null,null],records:[],pending:null,sequence:0,recordSequence:0};
   let inspectionTimer;
   $('status0').textContent='Ещё не проверено.';
+  $('connectionStatus').textContent='Связь с мостом ещё не проверена.';
+  $('prompt0Preview').hidden=true;$('prompt0Text').textContent='';
   $('status1').textContent='Сначала примите E0.';
   $('status2').textContent='Сначала примите E1.';
   $('notice').textContent='';$('promptTitle').textContent='Prompt';
@@ -27,7 +29,7 @@ function mountLabUI({document:doc=globalThis.document,window:win=globalThis.wind
   }
   function invalidate(from) {
     for (let i=from;i<3;i++) {state.valid[i]=false;state.accepted[i]=false;state.evidence[i]=null;}
-    if(from<=0)$('status0').textContent='E0 нужно проверить заново.';
+    if(from<=0){$('status0').textContent='E0 нужно проверить заново.';$('prompt0Preview').hidden=true;$('prompt0Text').textContent='';}
     if(from<=1)$('status1').textContent='E1 нужно прочитать и принять заново.';
     $('status2').textContent='E2 нужно проверить и принять для актуальной задачи.';
     controls();
@@ -37,6 +39,10 @@ function mountLabUI({document:doc=globalThis.document,window:win=globalThis.wind
     data={...data,id:'record-'+(++state.recordSequence)};
     state.records.push(data);if(state.records.length>20)state.records.shift();
     $('prompt').textContent=data.prompt||'';
+    if(data.stage==='E0'&&data.source==='prepare'){
+      $('prompt0Text').textContent=data.prompt||'';
+      $('prompt0Preview').hidden=false;$('prompt0Preview').open=true;
+    }
     $('promptTitle').textContent=data.source==='replay'?'Текущий контекст проверки — не исходный запрос CLI':data.source==='prepare'?'Подготовленный запрос':data.source==='cli'?'Фактически отправленный запрос':'Prompt';
     $('raw').value=typeof data.raw==='string'?data.raw:'';
     $('identity').textContent=JSON.stringify({stage:data.stage,source:data.source,contextSource:data.contextSource,skill:data.skill,metrics:data.metrics});
@@ -69,15 +75,22 @@ function mountLabUI({document:doc=globalThis.document,window:win=globalThis.wind
       const evidence=record({...data,source:path==='/replay'?'replay':path==='/run'?'cli':'prepare',input:payload(stage).input,at:new Date().toISOString()});
       state.valid[index]=path==='/run'&&data.validation?.valid===true;
       if(state.valid[index])state.evidence[index]=evidence;
-      $('status'+index).textContent=path==='/prepare'?'Запрос подготовлен, CLI ещё не вызывался.':path==='/replay'?'Повторная проверка не заменяет приёмку реального вызова.':state.valid[index]?'Структура ответа корректна. Требуется ваша ручная сверка.':'Ответ не прошёл проверку — смотрите диагностику.';
+      $('status'+index).textContent=path==='/prepare'?(stage==='E0'?'Запрос E0 показан выше. CLI ещё не вызывался.':'Запрос подготовлен, CLI ещё не вызывался.'):path==='/replay'?'Повторная проверка не заменяет приёмку реального вызова.':state.valid[index]?'Структура ответа корректна. Требуется ваша ручная сверка.':'Ответ не прошёл проверку — смотрите диагностику.';
       show(path==='/prepare'?'Показан запрос с одним выбранным skill.':'Результат доступен в диагностике.');
-    }catch(error){if(disposed)return;record({...error.diagnostics,stage,source:path,error:error.message,at:new Date().toISOString()});show(error.message,true);}
+    }catch(error){if(disposed)return;record({...error.diagnostics,stage,source:path,error:error.message,at:new Date().toISOString()});$('status'+index).textContent=error.message;show(error.message,true);}
     finally{if(!disposed){state.busy=false;controls();}}
   }
   bind('health','click',async()=>{
     if(disposed||state.busy)return;state.busy=true;controls();
-    try{const data=await call('/health',{});if(disposed)return;record({stage:'E0',source:'health',health:data,at:new Date().toISOString()});show('Мост отвечает. Теперь отдельно проверьте вызов GigaCode.');}
-    catch(error){if(disposed)return;invalidate(0);show(error.message,true);}finally{if(!disposed){state.busy=false;controls();}}
+    $('connectionStatus').textContent='Проверяю связь с мостом…';$('connectionStatus').className='';
+    try{
+      const data=await call('/health',{});if(disposed)return;
+      record({stage:'E0',source:'health',health:data,at:new Date().toISOString()});
+      $('connectionStatus').textContent='Мост отвечает. Кнопка «Показать запрос E0» покажет текст; «Вызвать GigaCode» проверит модель.';
+      if(!state.valid[0])$('status0').textContent='Связь с мостом проверена. Вызов GigaCode ещё не выполнен.';
+      show('Мост отвечает. Теперь отдельно проверьте вызов GigaCode.');
+    }
+    catch(error){if(disposed)return;invalidate(0);$('connectionStatus').textContent=error.message;$('connectionStatus').className='error';show(error.message,true);}finally{if(!disposed){state.busy=false;controls();}}
   });
   for(const [id,stage,path] of [['prepare0','E0','/prepare'],['run0','E0','/run'],['prepare2','E2','/prepare'],['run2','E2','/run']])bind(id,'click',()=>action(stage,path));
   bind('replay','click',()=>action($('replayStage').value,'/replay'));
@@ -105,7 +118,7 @@ function mountLabUI({document:doc=globalThis.document,window:win=globalThis.wind
     if(state.records.length>20)state.records.shift();
     controls();show(i===2?'Текущая задача принята. Для другого примера измените текст и повторите E2.':'Этап принят. Следующий доступен для проверки.');
   });
-  bind('token','input',()=>invalidate(0));
+  bind('token','input',()=>{invalidate(0);$('connectionStatus').textContent='Код изменился. Проверьте связь с мостом заново.';$('connectionStatus').className='';});
   bind('task','input',()=>{invalidate(2);$('review').value='';});
   bind('review','input',()=>{state.accepted[2]=false;controls();});
   bind('export','click',()=>{

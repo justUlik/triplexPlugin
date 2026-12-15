@@ -13,6 +13,8 @@ export default function App() {
     <p className="hint">Результаты и приёмка хранятся до закрытия окна. Экспорт — последние 20 записей со снимками принятых результатов. Код подключения в экспорт не включается.</p>
     <section><h2>E0 · Связь и контрольный ответ</h2>
       <button id="health">Проверить мост</button><button id="prepare0">Показать запрос E0</button><button id="run0" className="primary">Вызвать GigaCode</button>
+      <p id="connectionStatus" role="status" aria-live="polite" />
+      <details id="prompt0Preview" hidden><summary>Подготовленный запрос E0</summary><pre id="prompt0Text" /></details>
       <p id="status0" /><button id="accept0">Я проверила E0 — принять</button>
     </section>
     <section><h2>E1 · Чтение Pixso и каталога</h2>

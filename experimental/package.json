@@ -3,7 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "description": "Incremental Pixso plugin laboratory",
-  "engines": {"node": ">=20"},
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "devb": "plugin-cli dev",
     "build": "node scripts/sync-triplex-knowledge.mjs && node scripts/build-ui.mjs",
@@ -19,6 +21,7 @@
   },
   "devDependencies": {
     "@pixso/plugin-cli": "1.0.10",
-    "esbuild": "0.24.2"
+    "esbuild": "0.24.2",
+    "jsdom": "26.0.0"
   }
 }
