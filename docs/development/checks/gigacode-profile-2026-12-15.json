@@ -1,0 +1,345 @@
+{
+  "cliVersion": "26.11.141",
+  "baseline": {
+    "elapsedMs": 261503,
+    "promptCharacters": 374,
+    "skill": {
+      "name": "bridge-probe",
+      "version": "1.0.0",
+      "hash": "579e3e903a34ae4840b410dd806c9fc967cac0c3e8b328bf0e8dc9a78c6e423c",
+      "loadingMode": "explicit-prompt"
+    },
+    "usage": {
+      "input_tokens": 35900,
+      "output_tokens": 227,
+      "cache_read_input_tokens": 2368,
+      "total_tokens": 36127
+    },
+    "models": {
+      "CodeChat": {
+        "api": {
+          "totalRequests": 2,
+          "totalErrors": 0,
+          "totalLatencyMs": 137925
+        },
+        "tokens": {
+          "prompt": 35900,
+          "candidates": 227,
+          "total": 36127,
+          "cached": 2368,
+          "thoughts": 180
+        },
+        "bySource": {
+          "main": {
+            "api": {
+              "totalRequests": 1,
+              "totalErrors": 0,
+              "totalLatencyMs": 114146
+            },
+            "tokens": {
+              "prompt": 22394,
+              "candidates": 54,
+              "total": 22448,
+              "cached": 2368,
+              "thoughts": 43
+            }
+          },
+          "managed-auto-memory-extractor": {
+            "api": {
+              "totalRequests": 1,
+              "totalErrors": 0,
+              "totalLatencyMs": 23779
+            },
+            "tokens": {
+              "prompt": 13506,
+              "candidates": 173,
+              "total": 13679,
+              "cached": 0,
+              "thoughts": 137
+            }
+          }
+        }
+      },
+      "GigaCode": {
+        "api": {
+          "totalRequests": 1,
+          "totalErrors": 1,
+          "totalLatencyMs": 120038
+        },
+        "tokens": {
+          "prompt": 0,
+          "candidates": 0,
+          "total": 0,
+          "cached": 0,
+          "thoughts": 0
+        },
+        "bySource": {
+          "managed-auto-memory-extractor": {
+            "api": {
+              "totalRequests": 1,
+              "totalErrors": 1,
+              "totalLatencyMs": 120038
+            },
+            "tokens": {
+              "prompt": 0,
+              "candidates": 0,
+              "total": 0,
+              "cached": 0,
+              "thoughts": 0
+            }
+          }
+        }
+      }
+    },
+    "toolCount": 34,
+    "toolCalls": 0
+  },
+  "settingsCheck": {
+    "cliVersion": "26.11.141",
+    "workspaceSettingsActive": true,
+    "isTrusted": true,
+    "workspacePathMatches": true,
+    "requiredValues": [
+      {
+        "key": "memory.enableManagedAutoMemory",
+        "match": true
+      },
+      {
+        "key": "memory.enableManagedAutoDream",
+        "match": true
+      },
+      {
+        "key": "memory.enableAutoSkill",
+        "match": true
+      },
+      {
+        "key": "memory.enableTeamMemory",
+        "match": true
+      },
+      {
+        "key": "memory.enableTeamMemorySync",
+        "match": true
+      },
+      {
+        "key": "model.skipStartupContext",
+        "match": true
+      },
+      {
+        "key": "context.fileName",
+        "match": true
+      },
+      {
+        "key": "context.loadFromIncludeDirectories",
+        "match": true
+      },
+      {
+        "key": "skills.disabledLevels",
+        "match": true
+      },
+      {
+        "key": "mcp.excluded",
+        "match": true
+      },
+      {
+        "key": "ide.enabled",
+        "match": true
+      },
+      {
+        "key": "tools.todoWrite.enabled",
+        "match": true
+      },
+      {
+        "key": "tools.disabled",
+        "match": true
+      }
+    ],
+    "allMatch": true,
+    "globalSettingsUnchanged": true,
+    "workspaceCorrupted": false,
+    "migrationWarningCount": 0
+  },
+  "profileRuns": [
+    {
+      "checkedAt": "2026-12-15T09:12:04.463Z",
+      "case": "E0",
+      "httpTransport": "server.emit (no socket / Pixso UI)",
+      "status": 200,
+      "profile": {
+        "id": "plugin-cli-v1",
+        "version": "1.0.0",
+        "hash": "59091f6e732583ea64f1c9c2ba181f9c19c896e470f3bf9ef271b78681b89101",
+        "template": "cli-profile.json",
+        "source": "template-before-run",
+        "effectiveSettingsVerified": false
+      },
+      "profileTemplateChangedDuringRun": false,
+      "skill": {
+        "name": "bridge-probe",
+        "version": "1.0.0",
+        "hash": "579e3e903a34ae4840b410dd806c9fc967cac0c3e8b328bf0e8dc9a78c6e423c",
+        "loadingMode": "explicit-prompt"
+      },
+      "promptCharacters": 374,
+      "metrics": {
+        "elapsedMs": 93757,
+        "promptCharacters": 374,
+        "resultCharacters": 25,
+        "rawCharacters": 2919,
+        "cliCalled": true
+      },
+      "validation": {
+        "valid": true,
+        "errors": [],
+        "parsed": {
+          "ok": true
+        }
+      },
+      "cli": {
+        "model": "GigaCode",
+        "tools": [],
+        "agents": [
+          "review-agent",
+          "general-purpose",
+          "Explore",
+          "statusline-setup"
+        ],
+        "usage": {
+          "input_tokens": 3149,
+          "output_tokens": 62,
+          "cache_read_input_tokens": 0,
+          "total_tokens": 3211
+        },
+        "durationMs": 91483,
+        "durationApiMs": 91470,
+        "models": {
+          "CodeChat": {
+            "api": {
+              "totalRequests": 1,
+              "totalErrors": 0,
+              "totalLatencyMs": 91398
+            },
+            "tokens": {
+              "prompt": 3149,
+              "candidates": 62,
+              "total": 3211,
+              "cached": 0,
+              "thoughts": 55
+            },
+            "bySource": {
+              "main": {
+                "api": {
+                  "totalRequests": 1,
+                  "totalErrors": 0,
+                  "totalLatencyMs": 91398
+                },
+                "tokens": {
+                  "prompt": 3149,
+                  "candidates": 62,
+                  "total": 3211,
+                  "cached": 0,
+                  "thoughts": 55
+                }
+              }
+            }
+          }
+        },
+        "toolCalls": 0,
+        "nativeSkillCalls": 0
+      }
+    },
+    {
+      "checkedAt": "2026-12-15T09:14:59.406Z",
+      "case": "E0",
+      "httpTransport": "server.emit (no socket / Pixso UI)",
+      "status": 200,
+      "profile": {
+        "id": "plugin-cli-v1",
+        "version": "1.0.0",
+        "hash": "59091f6e732583ea64f1c9c2ba181f9c19c896e470f3bf9ef271b78681b89101",
+        "template": "cli-profile.json",
+        "source": "template-before-run",
+        "effectiveSettingsVerified": false
+      },
+      "profileTemplateChangedDuringRun": false,
+      "skill": {
+        "name": "bridge-probe",
+        "version": "1.0.0",
+        "hash": "579e3e903a34ae4840b410dd806c9fc967cac0c3e8b328bf0e8dc9a78c6e423c",
+        "loadingMode": "explicit-prompt"
+      },
+      "promptCharacters": 374,
+      "metrics": {
+        "elapsedMs": 105742,
+        "promptCharacters": 374,
+        "resultCharacters": 13,
+        "rawCharacters": 2987,
+        "cliCalled": true
+      },
+      "validation": {
+        "valid": true,
+        "errors": [],
+        "parsed": {
+          "ok": true
+        }
+      },
+      "cli": {
+        "model": "GigaCode",
+        "tools": [],
+        "agents": [
+          "review-agent",
+          "general-purpose",
+          "Explore",
+          "statusline-setup"
+        ],
+        "usage": {
+          "input_tokens": 3149,
+          "output_tokens": 81,
+          "cache_read_input_tokens": 0,
+          "total_tokens": 3230
+        },
+        "durationMs": 104063,
+        "durationApiMs": 104052,
+        "models": {
+          "CodeChat": {
+            "api": {
+              "totalRequests": 1,
+              "totalErrors": 0,
+              "totalLatencyMs": 103980
+            },
+            "tokens": {
+              "prompt": 3149,
+              "candidates": 81,
+              "total": 3230,
+              "cached": 0,
+              "thoughts": 76
+            },
+            "bySource": {
+              "main": {
+                "api": {
+                  "totalRequests": 1,
+                  "totalErrors": 0,
+                  "totalLatencyMs": 103980
+                },
+                "tokens": {
+                  "prompt": 3149,
+                  "candidates": 81,
+                  "total": 3230,
+                  "cached": 0,
+                  "thoughts": 76
+                }
+              }
+            }
+          }
+        },
+        "toolCalls": 0,
+        "nativeSkillCalls": 0
+      }
+    }
+  ],
+  "limitations": [
+    "Two profile samples and one baseline are not a latency distribution.",
+    "No Pixso UI/socket/E1/E2 tested in these checks.",
+    "Settings verification uses installed CLI internal loader without forcing trust; production runner does not depend on internal module API.",
+    "Profile template reports are distinct from merged settings/runtime observations."
+  ]
+}

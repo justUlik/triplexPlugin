@@ -37,7 +37,7 @@ function fixture() {
     };components[key]=c;
   }
   const root=node('FRAME','Заявка'),body=node('FRAME','BodyPage');root.height=700;root.appendChild(body);page.selection=[root];
-  const pixso={showUI(){},ui:{postMessage:m=>messages.push(m)},currentPage:page,getNodeById:id=>all.get(id) || null,createFrame:()=>node('FRAME'),loadFontAsync:async()=>{},
+  const pixso={showUI(){},ui:{postMessage:m=>messages.push(m)},currentPage:page,getNodeById:id=>all.get(id) || null,createFrame:()=>node('FRAME'),createText:()=>node('TEXT'),loadFontAsync:async()=>{},
     importComponentByKeyAsync:async key=>{if(!components[key])throw new Error('Missing component');return components[key];},viewport:{scrollAndZoomIntoView(){}}};
   const ctx=vm.createContext({pixso,__html__:'',console,setTimeout,clearTimeout});
   let main=fs.readFileSync('v2/main.js','utf8');
@@ -218,6 +218,16 @@ test('late emit failure restores actual deleted nodes and retains retryable plan
   assert.notEqual(target.removed,true);assert.equal(target.parent,parent);assert.deepEqual(parent.children,before);
   assert.equal(a.run('featureForms.fields(pixso.getNodeById(rootID)).length'),3);
   a.run('workspaceV3.emit=savedEmit');await a.run('featureForms.apply()');assert.equal(target.removed,true);
+});
+test('Island without TEXT properties receives a visible native heading',async()=>{
+  const a=fixture();delete a.components.island.componentPropertyDefinitions['Title#island'];
+  await propose(a);await a.run('featureForms.apply()');
+  const group=a.run('featureForms.registry(pixso.getNodeById(rootID)).find(e=>e.id==="recipient").node');
+  assert.equal(group.type,'INSTANCE');
+  const content=group.children.find(n=>n.name==='Content');
+  assert.equal(content.children[0].characters,'Получатель');
+  assert.ok(content.children.some(n=>n.type==='INSTANCE'));
+  assert.equal(Object.keys(group.componentProperties).some(k=>k.startsWith('Title')),false);
 });
 test('Island applies validated Boolean properties and rejects contradictory title properties',async()=>{
   const a=fixture(),p=plan();p.groups[0].properties={'Expanded#island':true,'Title#island':'Получатель'};

@@ -286,8 +286,13 @@ const featureForms = (() => {
         if(typeof group.title!=='string'||!group.title.trim())throw new Error('Группе нужен осмысленный заголовок.');
         const island=context.catalog.find(c=>componentKnowledge({name:c.name})?.name==='Island');
         const key=group.key || island?.key;
-        const entry=key?await importType({...group,key,text:group.title,component:group.component || 'Island'},context.catalog):null;
+        const entry=key?await importType({...group,key,text:undefined,component:group.component || 'Island'},context.catalog):null;
         if(entry && entry.doc!=='Island')throw new Error('Контейнер группы должен быть Island.');
+        if(entry) {
+          const titles=editableProperties(entry.component).filter(([k,p])=>p.type==='TEXT'&&/label|caption|title|fieldlabel|подпись|заголовок/i.test(k));
+          entry.nativeTitle=titles.length!==1;
+          if(!entry.nativeTitle)entry.values=automaticValues({...group,text:group.title},entry.component);
+        }
         preparedGroups.push({...group,entry});
       }
       const preparedItems=[];
@@ -401,6 +406,14 @@ const featureForms = (() => {
     // The slot belongs to a just-created Island, never an adopted user instance.
     if(container!==node)for(const child of Array.from(container.children || []))child.remove();
     container.layoutMode='VERTICAL';container.itemSpacing=16;
+    if(!group.entry || group.entry.nativeTitle) {
+      await pixso.loadFontAsync({family:'Inter',style:'Regular'});
+      const heading=pixso.createText();created.push(heading);container.appendChild(heading);
+      heading.fontName={family:'Inter',style:'Regular'};heading.fontSize=20;
+      heading.characters=group.title;heading.name='Заголовок · '+group.title;
+      resize(heading,Math.max(100,Number(container.width || node.width)-32),28);
+      heading.textAutoResize='HEIGHT';
+    }
     return {node,container};
   }
   async function makeItem(imported,parent,parentId,created) {
