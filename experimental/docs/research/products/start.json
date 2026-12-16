@@ -1,0 +1,26 @@
+{
+  "id": "start",
+  "name": "Начало работы",
+  "catalogUrl": "https://digital.sber.ru/help/business/sbbol/start",
+  "catalogAccess": "available",
+  "reviewedAt": "2026-12-16",
+  "sendToGigaCode": true,
+  "complete": false,
+  "coverage": "scenario-reviewed",
+  "scenarios": [
+    {
+      "source": "https://digital.sber.ru/help/business/sbbol/start/connect/101194",
+      "observedRoles": [
+        "Выбор способа подключения",
+        "Анкета",
+        "Проверка личности",
+        "Подпись",
+        "Ожидание"
+      ],
+      "notes": "Подключение имеет внешнюю проверку личности и возврат в процесс. Предусмотрен альтернативный путь через менеджера; нельзя заменять его универсальной ошибкой.",
+      "coverage": "text-reviewed"
+    }
+  ],
+  "visualEvidence": [],
+  "transferPolicy": "Only selected derived profile summary; no screenshot or full article transmission."
+}

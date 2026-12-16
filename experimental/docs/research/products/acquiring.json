@@ -1,0 +1,33 @@
+{
+  "id": "acquiring",
+  "name": "Эквайринг",
+  "catalogUrl": "https://digital.sber.ru/help/business/sbbol/acquiring",
+  "catalogAccess": "available",
+  "reviewedAt": "2026-12-16",
+  "sendToGigaCode": true,
+  "complete": false,
+  "coverage": "visual-sample-reviewed",
+  "scenarios": [
+    {
+      "source": "https://digital.sber.ru/help/business/sbbol/acquiring/tradeservice/100781",
+      "observedRoles": [
+        "Торговая точка",
+        "Оборудование",
+        "Количество",
+        "Вид деятельности",
+        "Счёт зачисления"
+      ],
+      "notes": "Новое и действующее оборудование имеют разные входы. Адрес может подбираться или вводиться. После заявления идут отдельные этапы установки; отправку нельзя называть готовностью оборудования.",
+      "coverage": "text-reviewed"
+    }
+  ],
+  "visualEvidence": [
+    {
+      "imageUrl": "https://digital.sber.ru/images/27801/1787819641451.webp",
+      "articleUrl": "https://digital.sber.ru/help/business/sbbol/acquiring/tradeservice/100781",
+      "method": "browser-screenshot-viewed",
+      "notes": "Пошаговая навигация; карточки оборудования с иллюстрацией, характеристиками и выбранным состоянием. Количество связано с выбранной карточкой. Ниже параметры тарифа и счёта, навигация назад/далее вынесена в футер."
+    }
+  ],
+  "transferPolicy": "Only selected derived profile summary; no screenshot or full article transmission."
+}

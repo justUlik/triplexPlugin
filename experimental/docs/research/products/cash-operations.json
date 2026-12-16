@@ -1,0 +1,27 @@
+{
+  "id": "cash-operations",
+  "name": "Операции с наличными",
+  "catalogUrl": "https://digital.sber.ru/help/business/sbbol/cash-operations",
+  "catalogAccess": "available",
+  "reviewedAt": "2026-12-16",
+  "sendToGigaCode": true,
+  "complete": false,
+  "coverage": "scenario-reviewed",
+  "scenarios": [
+    {
+      "source": "https://www.sberbank.ru/help/business/sbbol/cash-operations/100259",
+      "observedRoles": [
+        "Счёт списания",
+        "Способ получения",
+        "Сумма",
+        "Цели снятия",
+        "Место и дата",
+        "Получатель"
+      ],
+      "notes": "Покупюрная разбивка условная. Возможны несколько целей снятия и добавление представителя. Подписанная заявка и фактическая выдача наличных — разные события.",
+      "coverage": "text-reviewed"
+    }
+  ],
+  "visualEvidence": [],
+  "transferPolicy": "Only selected derived profile summary; no screenshot or full article transmission."
+}

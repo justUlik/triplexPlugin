@@ -139,7 +139,7 @@ test('E4 prepare, apply and E5 never read the source FRAME children',async()=>{
 });
 test('E4 version probe reads neither the canvas nor library APIs',async()=>{
   const api=new Proxy({},{get(){throw new Error('Probe must not access the document');}});
-  const info=await labCreateCanvasRuntime(api).run('version');assert.equal(info.runtimeRevision,'e4-fixed-target-v7');assert.equal(info.scanScope,'libraries-only');
+  const info=await labCreateCanvasRuntime(api).run('version');assert.equal(info.runtimeRevision,'e4-component-content-v8');assert.equal(info.scanScope,'libraries-only');
 });
 
 test('E4 retains all selected large catalogs and pages the complete candidate index',async()=>{
@@ -290,4 +290,46 @@ test('E4 can retry the same proposal after returning to its page',async()=>{
 test('E4 reports relocation to a different page and preserves existing content',async()=>{
   const f=fixture(),other=new f.Node('PAGE','Other page'),{runtime,input}=await prepared(f);other.appendChild(f.source);
   await assert.rejects(runtime.run('apply',input),/перемещён на другую страницу/);assert.deepEqual(other.children,[f.source]);assert.equal(f.page.children.length,0);
+});
+
+test('E4 fills instance content, hides demo slots and preserves functional icons; E6 edits the internal label',async()=>{
+  const f=fixture(),create=f.library.get('TextField-key').createInstance;
+  f.library.get('TextField-key').createInstance=()=>{
+    const n=create();
+    for(const [name,text] of [['Label','Label'],['Typed value','Typed value'],['Description','Description'],['Link text','Link text']]){const t=new f.Node('TEXT',name);t.characters=text;n.appendChild(t);}
+    const calendar=new f.Node('VECTOR','Calendar icon');n.appendChild(calendar);
+    const message=new f.Node('FRAME','Contextual message'),icon=new f.Node('VECTOR','Info icon'),text=new f.Node('TEXT','Message text');text.characters='This message provides context or highlights important information to note.';message.appendChild(icon);message.appendChild(text);n.appendChild(message);
+    return n;
+  };
+  f.plan.items[0].description='Как в документе';
+  const {runtime,input}=await prepared(f),result=await runtime.run('apply',input);
+  const instance=f.api.getNodeById(result.snapshot.elements.find(e=>e.id==='name').nodeId);
+  const slot=name=>instance.children.find(n=>n.name===name);
+  assert.equal(slot('Label').characters,'Имя');assert.equal(slot('Description').characters,'Как в документе');
+  assert.equal(slot('Typed value').visible,false);assert.equal(slot('Link text').visible,false);assert.equal(slot('Contextual message').visible,false);assert.equal(slot('Calendar icon').visible,true);
+  assert.equal(instance.parent.children.some(n=>n.type==='TEXT'&&n.characters==='Имя'),false);
+  const pin=await runtime.run('pin',{snapshotId:result.snapshot.snapshotId});
+  await runtime.run('revise',{snapshotId:pin.snapshot.snapshotId,targetIds:['name'],changes:[{op:'setText',id:'name',text:'Получатель'}]});assert.equal(slot('Label').characters,'Получатель');
+});
+test('E4 does not guess among duplicate slots, reports fallback and does not change library master',async()=>{
+  const f=fixture(),master=f.library.get('TextField-key'),before=labCanvasTree(master),create=master.createInstance;
+  master.createInstance=()=>{const n=create();for(let i=0;i<2;i++){const t=new f.Node('TEXT','Label');t.characters='Label';n.appendChild(t);}return n;};
+  const {result}=await applied(f);assert.ok(result.warnings.some(w=>w.includes('не определена однозначно')));assert.equal(labCanvasTree(master),before);
+  const instance=f.api.getNodeById(result.snapshot.elements.find(e=>e.id==='name').nodeId);assert.equal(instance.children.filter(n=>n.visible).length,0);assert.ok(instance.parent.children.some(n=>n.characters==='Имя'));
+});
+test('E4 font failure inside a component removes new output and leaves the source untouched',async()=>{
+  const f=fixture(),create=f.library.get('TextField-key').createInstance,original=labCanvasTree(f.source);
+  f.library.get('TextField-key').createInstance=()=>{const n=create(),t=new f.Node('TEXT','Label');t.characters='Label';t.fontName={family:'Missing',style:'Regular'};n.appendChild(t);return n;};
+  f.api.loadFontAsync=async font=>{if(font.family==='Missing')throw new Error('Missing font');};
+  const {runtime,input}=await prepared(f);await assert.rejects(runtime.run('apply',input),/Missing font/);assert.equal(labCanvasTree(f.source),original);assert.equal(f.page.children.length,1);
+});
+test('E4 fills Button and StatusTracker titles and hides only unassigned demo action containers',async()=>{
+  const {labFillComponent}=require('../main.js'),f=fixture();
+  const n=new f.Node('INSTANCE','StatusTracker'),title=new f.Node('TEXT','Title text');title.characters='Title';n.appendChild(title);
+  const button=new f.Node('FRAME','Button'),text=new f.Node('TEXT','Button text');text.characters='Button text';button.appendChild(text);n.appendChild(button);
+  const realLink=new f.Node('TEXT','Link text');realLink.characters='Открыть документ';n.appendChild(realLink);
+  const result=await labFillComponent(f.api,n,{component:'StatusTracker',label:'Заявка отправлена'});
+  assert.equal(result.label,title);assert.equal(title.characters,'Заявка отправлена');assert.equal(button.visible,false);assert.equal(realLink.visible,true);
+  const action=new f.Node('INSTANCE','Button'),label=new f.Node('TEXT','Button text');label.characters='Button text';action.appendChild(label);
+  await labFillComponent(f.api,action,{component:'Button',label:'Подписать и отправить'});assert.equal(label.characters,'Подписать и отправить');assert.equal(label.visible,true);
 });

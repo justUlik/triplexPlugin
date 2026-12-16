@@ -1,0 +1,22 @@
+{
+  "id": "spec_eng_acc",
+  "name": "Инвестиционные проекты",
+  "catalogUrl": "https://digital.sber.ru/help/business/sbbol/spec_eng_acc",
+  "catalogAccess": "unavailable",
+  "reviewedAt": "2026-12-16",
+  "sendToGigaCode": true,
+  "complete": false,
+  "coverage": "scenario-partial",
+  "scenarios": [
+    {
+      "source": "https://www.sberbank.ru/help/business/sbbol/spec_eng_acc",
+      "observedRoles": [
+        "instruction-index"
+      ],
+      "notes": "Индекс перечисляет открытие и закрытие обособленного счёта, ведомость распределения расходов и обосновывающие документы. Детальные формы и скриншоты не получены.",
+      "coverage": "scenario-partial"
+    }
+  ],
+  "visualEvidence": [],
+  "transferPolicy": "Only selected derived profile summary; no screenshot or full article transmission."
+}

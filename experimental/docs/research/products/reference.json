@@ -1,0 +1,24 @@
+{
+  "id": "reference",
+  "name": "Справки",
+  "catalogUrl": "https://digital.sber.ru/help/business/sbbol/reference",
+  "catalogAccess": "unavailable",
+  "reviewedAt": "2026-12-16",
+  "sendToGigaCode": true,
+  "complete": false,
+  "coverage": "scenario-reviewed",
+  "scenarios": [
+    {
+      "source": "https://www.sberbank.ru/help/business/sbbol/reference/100256",
+      "observedRoles": [
+        "Тип справки",
+        "Способ получения",
+        "Параметры"
+      ],
+      "notes": "Выбор услуги и параметров, затем проверка, подпись, отправка и получение. Электронный файл и выдача в офисе имеют разные завершающие действия.",
+      "coverage": "text-reviewed"
+    }
+  ],
+  "visualEvidence": [],
+  "transferPolicy": "Only selected derived profile summary; no screenshot or full article transmission."
+}

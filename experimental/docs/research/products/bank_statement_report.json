@@ -1,0 +1,24 @@
+{
+  "id": "bank_statement_report",
+  "name": "Счета и выписки",
+  "catalogUrl": "https://digital.sber.ru/help/business/sbbol/bank_statement_report",
+  "catalogAccess": "available",
+  "reviewedAt": "2026-12-16",
+  "sendToGigaCode": true,
+  "complete": false,
+  "coverage": "scenario-reviewed",
+  "scenarios": [
+    {
+      "source": "https://www.sberbank.ru/help/business/spravki",
+      "observedRoles": [
+        "Счёт",
+        "Период",
+        "Формат файла"
+      ],
+      "notes": "Выгрузка выписки — короткая форма с результатом-файлом; подпись заказа справки к ней автоматически не переносится.",
+      "coverage": "text-reviewed"
+    }
+  ],
+  "visualEvidence": [],
+  "transferPolicy": "Only selected derived profile summary; no screenshot or full article transmission."
+}

@@ -1,0 +1,45 @@
+{
+  "id": "credits",
+  "name": "Кредиты",
+  "catalogUrl": "https://digital.sber.ru/help/business/sbbol/credits",
+  "catalogAccess": "available",
+  "reviewedAt": "2026-12-16",
+  "sendToGigaCode": true,
+  "complete": false,
+  "coverage": "visual-sample-reviewed",
+  "scenarios": [
+    {
+      "source": "https://digital.sber.ru/help/business/sbbol/cred_legal/101152",
+      "observedRoles": [
+        "Тип запроса",
+        "Номер договора",
+        "Период",
+        "Добавить запрос"
+      ],
+      "notes": "Один процесс объединяет несколько запросов. Создание запроса не означает готовность отчёта. Результат скачивается после исполнения; для части отчётов предусмотрен архив.",
+      "coverage": "text-reviewed"
+    },
+    {
+      "source": "https://www.sberbank.ru/mmb/help/business/sbbol/cred_legal/100868",
+      "observedRoles": [
+        "contract",
+        "funding-mode",
+        "payment-collection",
+        "import",
+        "attachments",
+        "cost-allocation"
+      ],
+      "notes": "Поручения можно выбрать, импортировать или создать. Ветвь без электронных поручений использует загружаемый реестр. Группировка по контрагентам и подтверждающие документы зависят от сценария; нельзя показывать загрузку файла и электронный список как одновременно обязательные.",
+      "coverage": "scenario-reviewed"
+    }
+  ],
+  "visualEvidence": [
+    {
+      "imageUrl": "https://digital.sber.ru/images/27069/1785915138157.webp",
+      "articleUrl": "https://digital.sber.ru/help/business/sbbol/cred_legal/101152",
+      "method": "browser-screenshot-viewed",
+      "notes": "Повторяемая карточка запроса: тип, радиовыбор состава задолженности, договор, две даты. Пояснение периода под датами, tooltip возле отдельных полей; добавить запрос отдельно. Отмена/создать — в собственном футере."
+    }
+  ],
+  "transferPolicy": "Only selected derived profile summary; no screenshot or full article transmission."
+}

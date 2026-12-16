@@ -1431,7 +1431,52 @@ function labRecommendBinding(entry,plan,candidates){
   return {candidate:best.candidate,confidence,reason:reason.join('; ')};
 }
 
-const labCanvasProtocol='e4-fixed-target-v7';
+// Local adapter: inspect only a newly created instance, never the source page.
+// This contract deliberately contains no product research or model instructions.
+async function labFillComponent(api, instance, item) {
+  const nodes=[],seen=new Set();
+  function visit(n,depth){
+    if(depth>60||nodes.length>=1500||seen.has(n.id))throw new Error('Экземпляр слишком сложен для безопасного заполнения E4.');
+    seen.add(n.id);nodes.push(n);for(const child of n.children||[])visit(child,depth+1);
+  }
+  visit(instance,0);
+  const normalize=s=>String(s||'').trim().toLowerCase().replace(/[_-]+/g,' ').replace(/\s+/g,' ');
+  const aliases={label:['label','field label','подпись'],title:['title','title text','heading','заголовок'],button:['button text','button label','текст кнопки'],description:['description','helper text','описание'],value:['typed value'],link:['link text'],message:['contextual message','context message'],tooltip:['tooltip','help tooltip']};
+  const texts=nodes.filter(n=>n.type==='TEXT');
+  const matches=role=>texts.filter(n=>aliases[role].includes(normalize(n.name))||aliases[role].includes(normalize(n.characters)));
+  const primaryRoles=item.component==='Button'?['button','label']:item.component==='StatusTracker'?['title','label']:['label','title'];
+  let primary=null;
+  for(const role of primaryRoles){const found=matches(role);if(found.length){if(found.length===1)primary=found[0];break;}}
+  const descriptions=matches('description'),description=descriptions.length===1?descriptions[0]:null;
+  async function write(n,value){
+    const fonts=typeof n.getRangeAllFontNames==='function'&&n.characters.length?n.getRangeAllFontNames(0,n.characters.length):[n.fontName];
+    for(const font of fonts){if(!font||typeof font.family!=='string')throw new Error('Не удалось определить шрифт внутреннего текста E4.');await api.loadFontAsync(font);}
+    n.characters=value;n.visible=true;
+  }
+  if(primary)await write(primary,item.label);
+  if(description&&item.description)await write(description,item.description);
+  // Hide only explicitly identified optional slots or exact demo text. Never blanket-hide icons.
+  const demo=/^(?:label|typed value|description|(?:\(\d+\) )?description\.?|link text|button text|this message provides (?:additional )?context or highlights important information to note\.)$/i;
+  for(const n of texts){
+    if(n===primary||n===description&&item.description)continue;
+    if(demo.test(String(n.characters||'').trim().replace(/\s+/g,' ')))n.visible=false;
+  }
+  for(const role of ['description','link','message','tooltip','button']){
+    const supplied=role==='description'&&Boolean(item.description);
+    if(supplied)continue;
+    for(const n of nodes){
+      if(n===instance||n.type==='TEXT'||![...aliases[role],...(role==='button'?['button']:[])].includes(normalize(n.name)))continue;
+      // A wrapper is optional only if it contains no substantive text or functional instance.
+      const descendants=[];function collect(x){for(const c of x.children||[]){descendants.push(c);collect(c);}}collect(n);
+      const visibleText=descendants.some(c=>c.type==='TEXT'&&c.visible!==false&&String(c.characters||'').trim());
+      const hiddenDemo=descendants.some(c=>c.type==='TEXT'&&c.visible===false&&demo.test(String(c.characters||'').trim().replace(/\s+/g,' ')));
+      if(!visibleText&&(hiddenDemo||role!=='button'&&!descendants.some(c=>c.type==='INSTANCE')))n.visible=false;
+    }
+  }
+  return {label:primary,description:description&&item.description?description:null,warnings:[...(!primary?['Внутренняя подпись не определена однозначно; использован внешний текст.']:[]),...(item.description&&!description?['Внутреннее пояснение не определено однозначно; использован внешний текст.']:[])]};
+}
+
+const labCanvasProtocol='e4-component-content-v8';
 function labCanvasReference(node){
   // E4 uses the FRAME as a position/size reference, never as a tree to inspect.
   return JSON.stringify({id:node.id,type:node.type,name:node.name,parentId:node.parent?.id,removed:node.removed,locked:node.locked,x:node.x,y:node.y,width:node.width,height:node.height,absoluteTransform:node.absoluteTransform});
@@ -1513,7 +1558,7 @@ function labCreateCanvasRuntime(api){
       return {id:entry.id,label:entry.label,component:entry.component,selectedKey:recommendation.candidate?.key||'',selectedCandidate:recommendation.candidate?candidateSummary(recommendation.candidate):null,confidence:recommendation.confidence,reason:recommendation.reason,exactCount:exact.length,candidateCount:[...candidates.values()].filter(c=>c.knowledgeName===entry.component).length+unknownCount};
     });
     const recommendationSummary={total:choices.length,proposed:choices.filter(c=>c.selectedKey).length,review:choices.filter(c=>c.selectedKey&&c.confidence!=='high').length,missing:choices.filter(c=>!c.selectedKey).length};
-    return {draftId:d.id,frameId:frame.id,choices,recommendationSummary,warnings,catalogs,runtimeRevision:labCanvasProtocol,scanScope:'libraries-only',scannedNodes:0,limitations:['Island создаётся из выбранного компонента с отсоединением экземпляра и заменой его содержимого.','Подписи и пояснения размещаются отдельными текстовыми слоями рядом с экземплярами. Вариант выбирается по реальному ключу. Required, options и значения полей не устанавливаются автоматически; интерактивность и бизнес-правила не исполняются.','Каждый StatusTracker размещается на отдельном экране результата. Исходный FRAME сохраняется.','Откат и реестр доступны в текущем сеансе плагина.']};
+    return {draftId:d.id,frameId:frame.id,choices,recommendationSummary,warnings,catalogs,runtimeRevision:labCanvasProtocol,scanScope:'libraries-only',scannedNodes:0,limitations:['Island создаётся из выбранного компонента с отсоединением экземпляра и заменой его содержимого.','Однозначные текстовые слоты заполняются внутри экземпляров; при неизвестной структуре используется внешний текст с предупреждением. Вариант выбирается по реальному ключу. Required, options и значения полей не устанавливаются автоматически; интерактивность и бизнес-правила не исполняются.','Каждый StatusTracker размещается на отдельном экране результата. Исходный FRAME сохраняется.','Откат и реестр доступны в текущем сеансе плагина.']};
   }
   function candidateSummary(c){return {key:c.key,label:c.label,knowledgeName:c.knowledgeName||c.bindingType,variant:c.path||c.label,libraryKeys:c.libraries.map(l=>l.key)};}
   function candidatePage(input){
@@ -1583,11 +1628,14 @@ function labCreateCanvasRuntime(api){
       for(const item of d.plan.items){
         const isStatus=item.component==='StatusTracker';
         const parent=isStatus?makeFrame(root,'Результат · '+item.label,(++statusIndex)*(width+64)):item.parentId===null?form:groups.get(item.parentId);
-        const label=makeText(parent,item.label,cursor(parent));
-        const instance=own(components.get(item.id).createInstance());parent.appendChild(instance);instance.name=item.component+' · '+item.label;instance.x=24;instance.y=label.y+label.height+8;
+        const instance=own(components.get(item.id).createInstance());parent.appendChild(instance);instance.name=item.component+' · '+item.label;
+        const content=await labFillComponent(api,instance,item);sourceCurrent(d);
+        for(const warning of content.warnings)warnings.push(item.label+': '+warning);
+        const label=content.label||makeText(parent,item.label,cursor(parent));
+        instance.x=24;instance.y=content.label?cursor(parent):label.y+label.height+8;
         entries.push({id:item.id,nodeId:instance.id,labelId:label.id,component:item.component});
         let next=instance.y+instance.height+16;
-        if(item.description){const note=makeText(parent,item.description,next);next=note.y+note.height+16;}
+        if(item.description&&!content.description){const note=makeText(parent,item.description,next);next=note.y+note.height+16;}
         if(item.options?.length)warnings.push(item.label+': варианты выбора сохранены в плане, но не установлены в экземпляре.');
         finish(parent,next);
       }
@@ -1596,7 +1644,7 @@ function labCreateCanvasRuntime(api){
       reflow(form);
       const maxHeight=Math.max(...root.children.map(n=>n.height));root.resize((statusIndex+1)*(width+64)-64,maxHeight);
       sourceCurrent(d);
-      active={root,frameId:d.frameId,pageId:d.pageId,sourceStamp:referenceStamp,entries,limitations:[...warnings,'Подписи — отдельные редактируемые слои. Варианты выбраны по реальным ключам; options, required и условия показа не устанавливаются автоматически.','Альтернативные финальные статусы находятся на отдельных экранах.','Реестр описывает созданные подписи; произвольные внутренние ручные правки компонентов проверяются человеком.','Реестр и откат доступны до закрытия плагина.']};
+      active={root,frameId:d.frameId,pageId:d.pageId,sourceStamp:referenceStamp,entries,limitations:[...warnings,'Тексты заполняются внутри однозначно распознанных слотов. Неизвестные слоты используют внешний текст с предупреждением. Options, required и бизнес-условия не исполняются автоматически.','Альтернативные финальные статусы находятся на отдельных экранах.','Реестр описывает управляемые внутренние или внешние подписи; остальные внутренние правки проверяются человеком.','Реестр и откат доступны до закрытия плагина.']};
       active.writeStamp=labCanvasTree(root);draft=null;
       return {rootId:root.id,created:true,sourceFrame:{id:frame.id,name:frame.name,pageId:d.pageId,width:frame.width,height:frame.height},referenceUpdated:referenceStamp!==d.sourceStamp,appliedBindings:entriesToBind.map(e=>({id:e.id,component:e.component,...candidateSummary(d.candidates.get(input.bindings[e.id]))})),...audit()};
     }catch(error){for(const node of created.reverse())if(!node.removed)try{node.remove();}catch{}active=null;throw error;}
@@ -1659,4 +1707,4 @@ if (typeof pixso !== 'undefined') {
     finally { labBusy = false; }
   };
 }
-if (typeof module !== 'undefined') module.exports = {labCatalog,labInspect,labLibraries,labSelectFrame,labCreateCanvasRuntime,labCanvasTree,labCanvasReference,labCanvasProtocol,labValidateCanvasPlan,labBindingCatalog,labRecommendBinding};
+if (typeof module !== 'undefined') module.exports = {labCatalog,labInspect,labLibraries,labSelectFrame,labCreateCanvasRuntime,labCanvasTree,labCanvasReference,labFillComponent,labCanvasProtocol,labValidateCanvasPlan,labBindingCatalog,labRecommendBinding};

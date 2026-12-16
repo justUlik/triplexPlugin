@@ -1,0 +1,13 @@
+{
+  "id": "vystavlenie_schetov",
+  "name": "Документооборот",
+  "catalogUrl": "https://digital.sber.ru/help/business/sbbol/vystavlenie_schetov",
+  "catalogAccess": "available",
+  "reviewedAt": "2026-12-16",
+  "sendToGigaCode": true,
+  "complete": false,
+  "coverage": "section-index",
+  "scenarios": [],
+  "visualEvidence": [],
+  "transferPolicy": "Only selected derived profile summary; no screenshot or full article transmission."
+}

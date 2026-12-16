@@ -1,0 +1,33 @@
+{
+  "id": "cfa",
+  "name": "Цифровые финансовые активы",
+  "catalogUrl": "https://www.sberbank.ru/help/business/cfa",
+  "catalogSection": false,
+  "reviewedAt": "2026-12-16",
+  "sendToGigaCode": true,
+  "complete": false,
+  "coverage": "scenario-reviewed",
+  "visualEvidence": [],
+  "scenarios": [
+    {
+      "source": "https://www.sberbank.ru/help/business/cfa/release/100758",
+      "observedRoles": [
+        "Выпуск",
+        "Сумма участия",
+        "Кошелёк"
+      ],
+      "notes": "Первичный рынок, карточка выпуска, участие и подтверждение. Регистрация транзакции не равняется исполнению. Не заменять задачу пользователя о количестве в штуках вводом суммы без согласования."
+    },
+    {
+      "source": "https://www.sberbank.ru/help/business/cfa/assets/100744",
+      "observedRoles": [
+        "Актив",
+        "Кошелёк",
+        "Количество",
+        "Подпись"
+      ],
+      "notes": "Вход в кошелёк условный. Проверка и подпись предшествуют обработке. Не смешивать предъявление к исполнению с приобретением при выпуске."
+    }
+  ],
+  "transferPolicy": "Only selected derived profile summary; no screenshot or full article transmission."
+}

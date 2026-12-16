@@ -1,0 +1,26 @@
+{
+  "id": "sberbusinessapi",
+  "name": "Sber API",
+  "catalogUrl": "https://digital.sber.ru/help/business/sbbol/sberbusinessapi",
+  "catalogAccess": "available",
+  "reviewedAt": "2026-12-16",
+  "sendToGigaCode": true,
+  "complete": false,
+  "coverage": "scenario-reviewed",
+  "scenarios": [
+    {
+      "source": "https://www.sberbank.ru/help/business/sbbol/sberbusinessapi/100387",
+      "observedRoles": [
+        "Контактный телефон",
+        "Электронная почта",
+        "Ответственный сотрудник",
+        "Название сервиса",
+        "Redirect URL"
+      ],
+      "notes": "Ответственное лицо добавляется отдельным действием. Часть параметров сервиса необязательна. Подписание и отправка заявления отделены от заполнения. Реальные секреты не собирать в исследовательский справочник.",
+      "coverage": "text-reviewed"
+    }
+  ],
+  "visualEvidence": [],
+  "transferPolicy": "Only selected derived profile summary; no screenshot or full article transmission."
+}

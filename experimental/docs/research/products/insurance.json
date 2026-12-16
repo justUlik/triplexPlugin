@@ -1,0 +1,29 @@
+{
+  "id": "insurance",
+  "name": "Страхование",
+  "catalogUrl": "https://digital.sber.ru/help/business/sbbol/insurance",
+  "catalogAccess": "available",
+  "reviewedAt": "2026-12-16",
+  "sendToGigaCode": true,
+  "complete": false,
+  "coverage": "scenario-reviewed",
+  "scenarios": [
+    {
+      "source": "https://www.sberbank.ru/help/business/sbbol/insurance/protection_360/100798",
+      "observedRoles": [
+        "coverage-choice",
+        "conditional-address-collection",
+        "employee-collection",
+        "readonly-organization",
+        "calculated-summary",
+        "account",
+        "document-links",
+        "payment-status"
+      ],
+      "notes": "Выбор покрытия открывает соответствующие блоки; адреса и сотрудники добавляются коллекциями. Реквизиты страхователя предзаполнены и недоступны для редактирования, email вводится отдельно. Итоги меняются от параметров. Заявка, рассмотрение, документы, подпись, платёж и заключение договора — разные состояния. Скриншоты этой статьи не просмотрены; числовые лимиты не перенесены.",
+      "coverage": "scenario-reviewed"
+    }
+  ],
+  "visualEvidence": [],
+  "transferPolicy": "Only selected derived profile summary; no screenshot or full article transmission."
+}

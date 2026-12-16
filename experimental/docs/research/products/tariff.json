@@ -1,0 +1,13 @@
+{
+  "id": "tariff",
+  "name": "Тарифы по счёту",
+  "catalogUrl": "https://digital.sber.ru/help/business/sbbol/tariff",
+  "catalogAccess": "unavailable",
+  "reviewedAt": "2026-12-16",
+  "sendToGigaCode": true,
+  "complete": false,
+  "coverage": "section-open-failed",
+  "scenarios": [],
+  "visualEvidence": [],
+  "transferPolicy": "Only selected derived profile summary; no screenshot or full article transmission."
+}

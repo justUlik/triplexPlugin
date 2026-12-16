@@ -1,0 +1,33 @@
+{
+  "id": "loc",
+  "name": "Аккредитивы",
+  "catalogUrl": "https://digital.sber.ru/help/business/sbbol/loc",
+  "catalogAccess": "available",
+  "reviewedAt": "2026-12-16",
+  "sendToGigaCode": true,
+  "complete": false,
+  "coverage": "visual-sample-reviewed",
+  "scenarios": [
+    {
+      "source": "https://digital.sber.ru/help/business/sbbol/loc/100469",
+      "observedRoles": [
+        "Черновик заявления",
+        "Данные участников",
+        "Условия",
+        "Создать",
+        "Отправить"
+      ],
+      "notes": "Черновик оформляется за покупателя, затем передаётся для подтверждения в другом канале. Создание черновика не равняется открытию аккредитива.",
+      "coverage": "text-reviewed"
+    }
+  ],
+  "visualEvidence": [
+    {
+      "imageUrl": "https://digital.sber.ru/images/28803/1791744073502.png",
+      "articleUrl": "https://digital.sber.ru/help/business/sbbol/loc/100469",
+      "method": "browser-screenshot-viewed",
+      "notes": "Отдельные смысловые карточки. Выбор банка, счёт, раскрытие реквизитов и необязательный контакт. В условиях — сумма с валютой, радиовыбор НДС, дата. Это только видимая часть длинной формы; верхние поля не реконструированы."
+    }
+  ],
+  "transferPolicy": "Only selected derived profile summary; no screenshot or full article transmission."
+}

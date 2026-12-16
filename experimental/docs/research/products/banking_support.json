@@ -1,0 +1,31 @@
+{
+  "id": "banking_support",
+  "name": "Банковское сопровождение",
+  "catalogUrl": "https://digital.sber.ru/help/business/sbbol/banking_support",
+  "catalogAccess": "available",
+  "reviewedAt": "2026-12-16",
+  "sendToGigaCode": true,
+  "complete": false,
+  "coverage": "visual-sample-reviewed",
+  "scenarios": [
+    {
+      "source": "https://digital.sber.ru/help/business/sbbol/scheta-i-platezhy/support/101124",
+      "observedRoles": [
+        "ИСД",
+        "Реестр",
+        "История согласований"
+      ],
+      "notes": "История согласования открывается из детальной формы реестра. Цепочка индивидуальна для реестра; фиксированный единый маршрут не подтверждён.",
+      "coverage": "text-reviewed"
+    }
+  ],
+  "visualEvidence": [
+    {
+      "imageUrl": "https://digital.sber.ru/images/25231/1779693969217.png",
+      "articleUrl": "https://digital.sber.ru/help/business/sbbol/scheta-i-platezhy/support/101124",
+      "method": "browser-screenshot-viewed",
+      "notes": "Боковая панель истории над детальной формой: вертикальная цепочка с иконками состояния, ролью участника, плановым и фактическим временем. Закрытие панели отдельно. Маршрут индивидуален; имена участников и значения не перенесены."
+    }
+  ],
+  "transferPolicy": "Only selected derived profile summary; no screenshot or full article transmission."
+}

@@ -1,0 +1,20 @@
+{
+  "id": "inkass",
+  "name": "Инкассация",
+  "catalogUrl": "https://digital.sber.ru/help/business/sbbol/inkass",
+  "catalogAccess": "unavailable",
+  "reviewedAt": "2026-12-16",
+  "sendToGigaCode": true,
+  "complete": false,
+  "coverage": "scenario-partial",
+  "scenarios": [
+    {
+      "source": "https://www.sberbank.ru/help/business/inkassacia",
+      "observedRoles": [],
+      "notes": "Обзор описывает управление кассирами и раздельные операции инкассации, размена и накладных. Это не доказательство состава конкретной формы заказа.",
+      "coverage": "text-partial"
+    }
+  ],
+  "visualEvidence": [],
+  "transferPolicy": "Only selected derived profile summary; no screenshot or full article transmission."
+}

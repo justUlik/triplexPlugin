@@ -1,0 +1,37 @@
+{
+  "id": "salary",
+  "name": "Зарплатный проект",
+  "catalogUrl": "https://digital.sber.ru/help/business/sbbol/salary",
+  "catalogAccess": "available",
+  "reviewedAt": "2026-12-16",
+  "sendToGigaCode": true,
+  "complete": false,
+  "coverage": "scenario-reviewed",
+  "scenarios": [
+    {
+      "source": "https://www.sberbank.ru/help/business/sbbol/salary/salary_pay/100827",
+      "observedRoles": [
+        "Период выплаты",
+        "Дата исполнения",
+        "Договор",
+        "Вид выплаты",
+        "Расчётный документ"
+      ],
+      "notes": "Реестр без резервирования связан с расчётным документом: выбор существующего, создание или ввод реквизитов внешнего платежа. Это конкретный вид реестра, не весь зарплатный проект.",
+      "coverage": "text-reviewed"
+    },
+    {
+      "source": "https://www.sberbank.ru/mmb/help/business/sbbol/salary/salary_pay/100723",
+      "observedRoles": [
+        "contract",
+        "repeatable-payment-details",
+        "confirmation",
+        "signature"
+      ],
+      "notes": "Заявка на ошибочно отправленные поручения содержит договор и повторяемые записи: номер, дата, сумма, ИНН. Добавление и удаление относятся к записи; подтверждение неотправки реестра относится к заявке. Валидация полей и подпись выделены отдельно. Это не форма начисления зарплаты.",
+      "coverage": "scenario-reviewed"
+    }
+  ],
+  "visualEvidence": [],
+  "transferPolicy": "Only selected derived profile summary; no screenshot or full article transmission."
+}

@@ -1,0 +1,32 @@
+{
+  "id": "digital_ruble",
+  "name": "Цифровой рубль",
+  "catalogUrl": "https://digital.sber.ru/help/business/sbbol/digital_ruble",
+  "catalogAccess": "available",
+  "reviewedAt": "2026-12-16",
+  "sendToGigaCode": true,
+  "complete": false,
+  "coverage": "visual-sample-reviewed",
+  "scenarios": [
+    {
+      "source": "https://digital.sber.ru/help/business/sbbol/digital_ruble/100955",
+      "observedRoles": [
+        "Организация",
+        "Согласие с условиями",
+        "Подпись токеном",
+        "Сертификат"
+      ],
+      "notes": "Открытие и подключение существующего счёта — разные ветки. Подписание заявления, выпуск сертификата и готовность счёта — разные этапы.",
+      "coverage": "text-reviewed"
+    }
+  ],
+  "visualEvidence": [
+    {
+      "imageUrl": "https://digital.sber.ru/images/27637/1788959993189.webp",
+      "articleUrl": "https://digital.sber.ru/help/business/sbbol/digital_ruble/100955",
+      "method": "browser-screenshot-viewed",
+      "notes": "Слева readonly-данные организации и отдельное согласие со ссылкой, справа панель ожидающей подписи с действием. Промежуточный статус встроен в экран проверки, а не заменяет весь экран результата."
+    }
+  ],
+  "transferPolicy": "Only selected derived profile summary; no screenshot or full article transmission."
+}

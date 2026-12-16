@@ -13,7 +13,7 @@ function mountLabUI({document:doc=globalThis.document,window:win=globalThis.wind
   const bind=(id,event,handler)=>{const target=$(id),key='on'+event,previous=target[key];target[key]=handler;handlers.push(()=>{if(target[key]===handler)target[key]=previous;});};
   const state = {busy:false,accepted:Array(8).fill(false),valid:Array(8).fill(false),evidence:Array(8).fill(null),canvasPending:null,canvasDraft:null,mappingRows:[],canvasRevision:null,canvasLibraryLoaded:false,rootId:null,snapshot:null,frame:null,frameEvidence:null,frameRequest:null,records:[],pending:null,pendingLibrary:null,libraryRequest:null,libraryCount:0,sequence:0,recordSequence:0};
   const uiLibraryProtocol='libraries-v2';
-  const canvasRevision='e4-fixed-target-v7';
+  const canvasRevision='e4-component-content-v8';
   let libraryTimer;
   let inspectionTimer;
   $('status0').textContent='Ещё не проверено.';
@@ -31,7 +31,7 @@ function mountLabUI({document:doc=globalThis.document,window:win=globalThis.wind
   $('notice').textContent='';$('promptTitle').textContent='Prompt';
   const show = (message,error=false) => { $('notice').textContent=message;$('notice').className=error?'error':''; };
   function controls() {
-    for (const id of ['health','prepare0','run0','replay','export','token','task','raw','replayStage','review','selectFrame','formFeedback']) $(id).disabled=state.busy;
+    for (const id of ['health','prepare0','run0','replay','export','token','task','raw','replayStage','review','selectFrame','formFeedback','product']) $(id).disabled=state.busy;
     $('inspect').disabled=state.busy||Boolean(state.libraryRequest)||!state.accepted[0];
     $('library').disabled=state.busy||Boolean(state.libraryRequest)||state.libraryCount===0;
     $('loadLibraries').disabled=state.busy||Boolean(state.libraryRequest);
@@ -159,6 +159,11 @@ function mountLabUI({document:doc=globalThis.document,window:win=globalThis.wind
     finally {cancelTimer(timer);controllers.delete(controller);}
   }
   function payload(stage) {
+    const request=basePayload(stage);
+    if(stage!=='E0'&&$('product').value)request.input.productId=$('product').value;
+    return request;
+  }
+  function basePayload(stage) {
     if(stage==='E6')return {stage,input:{snapshot:state.snapshot,targetIds:[$('revisionTarget').value],change:$('revisionText').value.trim()}};
     if(stage==='E7')return {stage,input:{snapshot:state.snapshot,requirements:state.evidence[2]?.validation?.parsed?.requirements||[],plan:state.evidence[4]?.plan}};
     if(stage==='E3')return {stage,input:{text:$('task').value.trim(),frame:state.frame,requirements:state.evidence[2]?.validation?.parsed?.requirements||[],questions:state.evidence[2]?.validation?.parsed?.questions||[],feedback:$('formFeedback').value.trim()}};
@@ -436,6 +441,7 @@ function mountLabUI({document:doc=globalThis.document,window:win=globalThis.wind
     if(disposed||state.busy)return;
     invalidateCatalog();$('status1').textContent='Библиотека изменена для дополнительной диагностики. На E2/E3 это не влияет.';show($('status1').textContent);
   });
+  bind('product','change',()=>{invalidate(2);$('review').value='';$('productStatus').textContent=$('product').value?'Выбран продукт: '+$('product').selectedOptions[0].textContent+'. Подготовьте запрос для просмотра перед отправкой. Исследование выборочное; задача имеет приоритет.':'Продуктовый контекст отключён.';});
   bind('task','input',()=>{invalidate(2);$('review').value='';});
   bind('review','input',()=>{state.accepted[2]=false;invalidate(3);});
   bind('formFeedback','input',()=>invalidate(3));

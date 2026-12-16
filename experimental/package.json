@@ -8,12 +8,13 @@
   },
   "scripts": {
     "devb": "plugin-cli dev",
-    "build": "node scripts/sync-triplex-knowledge.mjs && node scripts/build-ui.mjs",
-    "build:check": "node scripts/sync-triplex-knowledge.mjs --check && node scripts/build-ui.mjs --check",
+    "build": "node scripts/sync-triplex-knowledge.mjs && node scripts/sync-product-context.mjs && node scripts/build-ui.mjs",
+    "build:check": "node scripts/sync-triplex-knowledge.mjs --check && node scripts/sync-product-context.mjs --check && node scripts/build-ui.mjs --check",
     "start": "node bridge.mjs",
     "sync:knowledge": "node scripts/sync-triplex-knowledge.mjs",
     "knowledge:check": "node scripts/sync-triplex-knowledge.mjs --check",
-    "test": "node --test tests/*.test.cjs"
+    "test": "node --test tests/*.test.cjs",
+    "sync:products": "node scripts/sync-product-context.mjs"
   },
   "dependencies": {
     "react": "18.3.1",

@@ -1,0 +1,22 @@
+{
+  "id": "cybersecurity",
+  "name": "Кибербезопасность",
+  "catalogUrl": "https://digital.sber.ru/help/business/sbbol/cybersecurity",
+  "catalogAccess": "unavailable",
+  "reviewedAt": "2026-12-16",
+  "sendToGigaCode": true,
+  "complete": false,
+  "coverage": "scenario-partial",
+  "scenarios": [
+    {
+      "source": "https://www.sberbank.ru/help/business/sbbol/cybersecurity",
+      "observedRoles": [
+        "instruction-index"
+      ],
+      "notes": "Доступный поисковый индекс содержит обучающие инструкции о мошенничестве и защите. Формы ввода из индекса не следуют; не создавать универсальную продуктовую форму.",
+      "coverage": "scenario-partial"
+    }
+  ],
+  "visualEvidence": [],
+  "transferPolicy": "Only selected derived profile summary; no screenshot or full article transmission."
+}

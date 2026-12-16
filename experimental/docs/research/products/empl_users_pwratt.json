@@ -1,0 +1,20 @@
+{
+  "id": "empl_users_pwratt",
+  "name": "Сотрудники, пользователи и доверенности",
+  "catalogUrl": "https://digital.sber.ru/help/business/sbbol/empl_users_pwratt",
+  "catalogAccess": "available",
+  "reviewedAt": "2026-12-16",
+  "sendToGigaCode": true,
+  "complete": false,
+  "coverage": "scenario-partial",
+  "scenarios": [
+    {
+      "source": "https://www.sberbank.ru/help/business/sbbol/empl_users_pwratt/emp_users/100666",
+      "observedRoles": [],
+      "notes": "Найдена инструкция изменения прав на странице сотрудника. Полного состава ролей/полномочий и формы не получено; нельзя генерировать их по одному заголовку.",
+      "coverage": "text-partial"
+    }
+  ],
+  "visualEvidence": [],
+  "transferPolicy": "Only selected derived profile summary; no screenshot or full article transmission."
+}

@@ -199,7 +199,7 @@ test('real main and built React UI complete E4→E5→E6→E5→E7 and block sta
   ui.setReply(req);await click(ui,'run2');input(ui.win,'review','Проверены все поля');await click(ui,'accept2');
   ui.setReply(f.plan);await click(ui,'run3');await click(ui,'accept3');
   ui.$('canvasLibraries').click();await until(()=>ui.$('canvasLibrary').querySelectorAll('input').length===3);
-  assert.match(ui.$('canvasRuntimeStatus').textContent,/main: e4-fixed-target-v7/);
+  assert.match(ui.$('canvasRuntimeStatus').textContent,/main: e4-component-content-v8/);
   assert.equal(ui.$('prepare4').disabled,true);assert.equal(ui.$('canvasLibrary').querySelectorAll('input:checked').length,0);
   ui.$('canvasSelectAll').click();assert.equal(ui.$('canvasLibrary').querySelectorAll('input:checked').length,3);
   ui.$('canvasSelectNone').click();assert.equal(ui.$('prepare4').disabled,true);
@@ -259,4 +259,13 @@ test('E4 UI searches and pages candidates while preserving the chosen component 
   query.value='No matching result';query.dispatchEvent(new ui.win.Event('input'));await press(search);assert.equal(select.value,'u-150');assert.match(row.querySelector('[role="status"]').textContent,/Совпадений нет/);
   assert.equal(catalogReads,1);assert.equal(ui.runnerCalls,calls);assert.equal(ui.$('apply4').disabled,false);
   await click(ui,'apply4');assert.equal(f.page.children.length,2);assert.deepEqual(ui.errors,[]);
+});
+
+test('product selection reaches prepared request without CLI and changing it invalidates accepted requirements',async t=>{
+ const ui=await rendered();t.after(()=>ui.dom.window.close());await pass0(ui);
+ input(ui.win,'task','Количество');ui.$('product').value='cfa';ui.$('product').dispatchEvent(new ui.win.Event('change',{bubbles:true}));
+ const before=ui.runnerCalls;await click(ui,'prepare2');assert.equal(ui.runnerCalls,before);
+ const request=ui.calls.at(-1).body;assert.equal(request.input.productId,'cfa');assert.match(ui.$('prompt').textContent,/"productContext":\{"id":"cfa"/);
+ ui.setReply(requirements('Количество'));await click(ui,'run2');input(ui.win,'review','Проверено');await click(ui,'accept2');assert.equal(ui.$('accept2').disabled,true);
+ ui.$('product').value='cards';ui.$('product').dispatchEvent(new ui.win.Event('change',{bubbles:true}));assert.equal(ui.$('review').value,'');assert.match(ui.$('status2').textContent,/актуальной задачи/);assert.equal(ui.$('prepare3').disabled,true);
 });

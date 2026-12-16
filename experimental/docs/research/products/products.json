@@ -1,0 +1,31 @@
+{
+  "id": "products",
+  "name": "Продукты и услуги",
+  "catalogUrl": "https://digital.sber.ru/help/business/sbbol/products",
+  "catalogAccess": "available",
+  "reviewedAt": "2026-12-16",
+  "sendToGigaCode": true,
+  "complete": false,
+  "coverage": "visual-sample-reviewed",
+  "scenarios": [
+    {
+      "source": "https://digital.sber.ru/help/business/sbbol/products/101189",
+      "observedRoles": [
+        "Условия",
+        "Подтверждение СМС",
+        "Переход в кабинет"
+      ],
+      "notes": "Подключение сервиса заправки проходит через витрину, согласие и подтверждение, затем работу продолжают в отдельном кабинете. Поля водителей и лимитов по этой инструкции не реконструированы.",
+      "coverage": "text-reviewed"
+    }
+  ],
+  "visualEvidence": [
+    {
+      "imageUrl": "https://digital.sber.ru/images/30016/1795096238611.webp",
+      "articleUrl": "https://digital.sber.ru/help/business/sbbol/products/101189",
+      "method": "browser-screenshot-viewed",
+      "notes": "Отдельный экран СберБизнес ID: заголовок согласия, пояснение о создании аккаунта, перечень передаваемых данных, срок согласия, ссылка на полные условия и одна кнопка согласия. Маскированные значения не сохранены. Это внешний этап подключения, не поля услуги."
+    }
+  ],
+  "transferPolicy": "Only selected derived profile summary; no screenshot or full article transmission."
+}

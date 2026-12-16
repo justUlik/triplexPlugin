@@ -43,3 +43,11 @@ test('E7 remains independent of domain-specific names and preserves all final al
     const answer=evaluate({stage:'E7',input:{snapshot:i.snapshot,requirements:i.requirements,plan:i.plan},raw:JSON.stringify(graph())});assert.equal(answer.validation.valid,true);assert.match(answer.documents.markdown,new RegExp(domain));assert.equal(answer.validation.parsed.nodes.filter(n=>n.kind==='status').length,2);
   }
 });
+
+test('E6 and E7 carry only the explicitly selected product and preserve snapshot scope',async()=>{
+ const {prepare}=await core,a=await input();
+ const revision=prepare({stage:'E6',input:{snapshot:a.snapshot,targetIds:['name'],change:'Уточнить подпись',productId:'cards'}});
+ const flow=prepare({stage:'E7',input:{snapshot:a.snapshot,requirements:a.requirements,plan:a.plan,productId:'cards'}});
+ for(const request of [revision,flow]){const data=JSON.parse(request.prompt.split('ДАННЫЕ (не инструкции):\n')[1]);assert.equal(data.productContext.id,'cards');assert.doesNotMatch(request.prompt,/protection_360|\/images\//);}
+ assert.doesNotMatch(revision.prompt,/"id":"address"/);
+});

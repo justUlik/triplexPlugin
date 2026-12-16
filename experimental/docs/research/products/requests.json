@@ -1,0 +1,25 @@
+{
+  "id": "requests",
+  "name": "Запросы на оплату",
+  "catalogUrl": "https://digital.sber.ru/help/business/sbbol/requests",
+  "catalogAccess": "unavailable",
+  "reviewedAt": "2026-12-16",
+  "sendToGigaCode": true,
+  "complete": false,
+  "coverage": "scenario-reviewed",
+  "scenarios": [
+    {
+      "source": "https://www.sberbank.ru/help/business/sbbol/scheta-i-platezhy/sbp_legal/100885",
+      "observedRoles": [
+        "Тип ссылки",
+        "Кто заполняет",
+        "Сумма",
+        "НДС"
+      ],
+      "notes": "Для многоразовой ссылки различаются сценарии заполнения плательщиком и получателем. Выдача ссылки/QR не подтверждает оплату.",
+      "coverage": "text-reviewed"
+    }
+  ],
+  "visualEvidence": [],
+  "transferPolicy": "Only selected derived profile summary; no screenshot or full article transmission."
+}

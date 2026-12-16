@@ -1,0 +1,256 @@
+{
+  "schemaVersion": 1,
+  "catalogUrl": "https://digital.sber.ru/help/business/sbbol",
+  "reviewedAt": "2026-12-16",
+  "sendToGigaCode": true,
+  "complete": false,
+  "scope": "38 sections linked from the supplied directory, not every article",
+  "counts": {
+    "sections": 38,
+    "indexesAccessible": 26,
+    "visualSamples": 8,
+    "productsWithVisualSamples": 7,
+    "productsWithScenarioNotes": 25,
+    "completeProducts": 0,
+    "textReviewedProducts": 17
+  },
+  "products": [
+    {
+      "id": "start",
+      "name": "Начало работы",
+      "file": "products/start.json",
+      "coverage": "scenario-reviewed"
+    },
+    {
+      "id": "mp",
+      "name": "Мобильное приложение",
+      "file": "products/mp.json",
+      "coverage": "section-open-failed"
+    },
+    {
+      "id": "settings",
+      "name": "Настройки",
+      "file": "products/settings.json",
+      "coverage": "scenario-partial"
+    },
+    {
+      "id": "empl_users_pwratt",
+      "name": "Сотрудники, пользователи и доверенности",
+      "file": "products/empl_users_pwratt.json",
+      "coverage": "scenario-partial"
+    },
+    {
+      "id": "tariff",
+      "name": "Тарифы по счёту",
+      "file": "products/tariff.json",
+      "coverage": "section-open-failed"
+    },
+    {
+      "id": "bank_statement_report",
+      "name": "Счета и выписки",
+      "file": "products/bank_statement_report.json",
+      "coverage": "scenario-reviewed"
+    },
+    {
+      "id": "digital_ruble",
+      "name": "Цифровой рубль",
+      "file": "products/digital_ruble.json",
+      "coverage": "visual-sample-reviewed"
+    },
+    {
+      "id": "cards",
+      "name": "Бизнес-карты",
+      "file": "products/cards.json",
+      "coverage": "visual-sample-reviewed"
+    },
+    {
+      "id": "salary",
+      "name": "Зарплатный проект",
+      "file": "products/salary.json",
+      "coverage": "scenario-reviewed"
+    },
+    {
+      "id": "credits",
+      "name": "Кредиты",
+      "file": "products/credits.json",
+      "coverage": "visual-sample-reviewed"
+    },
+    {
+      "id": "acquiring",
+      "name": "Эквайринг",
+      "file": "products/acquiring.json",
+      "coverage": "visual-sample-reviewed"
+    },
+    {
+      "id": "cash-operations",
+      "name": "Операции с наличными",
+      "file": "products/cash-operations.json",
+      "coverage": "scenario-reviewed"
+    },
+    {
+      "id": "ved",
+      "name": "ВЭД",
+      "file": "products/ved.json",
+      "coverage": "section-index"
+    },
+    {
+      "id": "reference",
+      "name": "Справки",
+      "file": "products/reference.json",
+      "coverage": "scenario-reviewed"
+    },
+    {
+      "id": "scheta-i-platezhy",
+      "name": "Платежи и переводы",
+      "file": "products/scheta-i-platezhy.json",
+      "coverage": "section-index"
+    },
+    {
+      "id": "vystavlenie_schetov",
+      "name": "Документооборот",
+      "file": "products/vystavlenie_schetov.json",
+      "coverage": "section-index"
+    },
+    {
+      "id": "counterparty",
+      "name": "Контрагенты",
+      "file": "products/counterparty.json",
+      "coverage": "section-open-failed"
+    },
+    {
+      "id": "requests",
+      "name": "Запросы на оплату",
+      "file": "products/requests.json",
+      "coverage": "scenario-reviewed"
+    },
+    {
+      "id": "deposit_nso",
+      "name": "Депозиты и НСО",
+      "file": "products/deposit_nso.json",
+      "coverage": "scenario-reviewed"
+    },
+    {
+      "id": "cash",
+      "name": "Самоинкассация",
+      "file": "products/cash.json",
+      "coverage": "scenario-partial"
+    },
+    {
+      "id": "payments_individuals",
+      "name": "Платежи от физлиц",
+      "file": "products/payments_individuals.json",
+      "coverage": "section-index"
+    },
+    {
+      "id": "posloans",
+      "name": "Продажи в кредит",
+      "file": "products/posloans.json",
+      "coverage": "section-index"
+    },
+    {
+      "id": "investments",
+      "name": "Инвестиции",
+      "file": "products/investments.json",
+      "coverage": "section-open-failed"
+    },
+    {
+      "id": "loc",
+      "name": "Аккредитивы",
+      "file": "products/loc.json",
+      "coverage": "visual-sample-reviewed"
+    },
+    {
+      "id": "products",
+      "name": "Продукты и услуги",
+      "file": "products/products.json",
+      "coverage": "visual-sample-reviewed"
+    },
+    {
+      "id": "sberrating",
+      "name": "Безопасный бизнес",
+      "file": "products/sberrating.json",
+      "coverage": "scenario-partial"
+    },
+    {
+      "id": "inkass",
+      "name": "Инкассация",
+      "file": "products/inkass.json",
+      "coverage": "scenario-partial"
+    },
+    {
+      "id": "sberbusinessapi",
+      "name": "Sber API",
+      "file": "products/sberbusinessapi.json",
+      "coverage": "scenario-reviewed"
+    },
+    {
+      "id": "spec_eng_acc",
+      "name": "Инвестиционные проекты",
+      "file": "products/spec_eng_acc.json",
+      "coverage": "scenario-partial"
+    },
+    {
+      "id": "property",
+      "name": "Недвижимость",
+      "file": "products/property.json",
+      "coverage": "scenario-reviewed"
+    },
+    {
+      "id": "insurance",
+      "name": "Страхование",
+      "file": "products/insurance.json",
+      "coverage": "scenario-reviewed"
+    },
+    {
+      "id": "warranty",
+      "name": "Банковские гарантии",
+      "file": "products/warranty.json",
+      "coverage": "scenario-partial"
+    },
+    {
+      "id": "cybersecurity",
+      "name": "Кибербезопасность",
+      "file": "products/cybersecurity.json",
+      "coverage": "scenario-partial"
+    },
+    {
+      "id": "compensation",
+      "name": "Возмещение НДС и акцизов",
+      "file": "products/compensation.json",
+      "coverage": "section-index"
+    },
+    {
+      "id": "taxes",
+      "name": "Налоги и бухгалтерия",
+      "file": "products/taxes.json",
+      "coverage": "section-index"
+    },
+    {
+      "id": "escrow",
+      "name": "Эскроу",
+      "file": "products/escrow.json",
+      "coverage": "section-index"
+    },
+    {
+      "id": "banking_support",
+      "name": "Банковское сопровождение",
+      "file": "products/banking_support.json",
+      "coverage": "visual-sample-reviewed"
+    },
+    {
+      "id": "disabling",
+      "name": "Отключение интернет-банка",
+      "file": "products/disabling.json",
+      "coverage": "section-index"
+    }
+  ],
+  "supplementalProducts": [
+    {
+      "id": "cfa",
+      "name": "Цифровые финансовые активы",
+      "file": "products/cfa.json",
+      "coverage": "scenario-reviewed"
+    }
+  ],
+  "transferPolicy": "Only selected derived profile summary; no screenshot or full article transmission."
+}

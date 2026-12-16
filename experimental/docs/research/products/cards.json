@@ -1,0 +1,39 @@
+{
+  "id": "cards",
+  "name": "Бизнес-карты",
+  "catalogUrl": "https://digital.sber.ru/help/business/sbbol/cards",
+  "catalogAccess": "available",
+  "reviewedAt": "2026-12-16",
+  "sendToGigaCode": true,
+  "complete": false,
+  "coverage": "visual-sample-reviewed",
+  "scenarios": [
+    {
+      "source": "https://digital.sber.ru/help/business/sbbol/cards/gen_info/100047",
+      "observedRoles": [
+        "Тип карты",
+        "Держатель",
+        "Носитель",
+        "Счёт",
+        "Способ получения"
+      ],
+      "notes": "Свой держатель и другой держатель требуют разного заполнения. Параметры носителя зависят от типа карты. Проверка заявления предшествует подписи. Веб- и мобильный сценарии разделены.",
+      "coverage": "text-reviewed"
+    }
+  ],
+  "visualEvidence": [
+    {
+      "imageUrl": "https://digital.sber.ru/images/26001/1782392676077.webp",
+      "articleUrl": "https://digital.sber.ru/help/business/sbbol/cards/gen_info/100047",
+      "method": "browser-screenshot-viewed",
+      "notes": "Переключатель собственного/другого держателя. Собственные данные показаны как readonly-сведения, а не набор редактируемых полей. Информационное сообщение относится к расхождению данных. Уведомления — самостоятельный блок."
+    },
+    {
+      "imageUrl": "https://digital.sber.ru/images/26001/1782392930974.webp",
+      "articleUrl": "https://digital.sber.ru/help/business/sbbol/cards/gen_info/100047",
+      "method": "browser-screenshot-viewed",
+      "notes": "Карточки выбора носителя с иллюстрацией; ниже стоимость как readonly-пары. Счёт, способ получения, данные на карте и место получения разделены. Подсказки точечные; адрес и карта относятся к получению."
+    }
+  ],
+  "transferPolicy": "Only selected derived profile summary; no screenshot or full article transmission."
+}

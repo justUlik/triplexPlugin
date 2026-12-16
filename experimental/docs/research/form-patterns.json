@@ -1,0 +1,165 @@
+{
+  "schemaVersion": 1,
+  "reviewedAt": "2026-12-16",
+  "sendToGigaCode": true,
+  "integratedIntoRuntime": false,
+  "kind": "design-research-not-Pixso-property-contract",
+  "patterns": [
+    {
+      "id": "readonly-context",
+      "products": [
+        "cards",
+        "digital_ruble"
+      ],
+      "roles": [
+        "label",
+        "readonly-value"
+      ],
+      "rule": "Данные уже известного участника показывать как сведения; не превращать каждую строку в редактируемое поле.",
+      "evidence": [
+        "https://digital.sber.ru/images/26001/1782392676077.webp",
+        "https://digital.sber.ru/images/27637/1788959993189.webp"
+      ]
+    },
+    {
+      "id": "selectable-product-card",
+      "products": [
+        "cards",
+        "acquiring"
+      ],
+      "roles": [
+        "illustration",
+        "title",
+        "description",
+        "selection",
+        "quantity-if-relevant"
+      ],
+      "rule": "Иллюстрация и признаки выбора функциональны. Пояснение связано с различиями предложений, а не с обязательным шаблонным Description.",
+      "evidence": [
+        "https://digital.sber.ru/images/26001/1782392930974.webp",
+        "https://digital.sber.ru/images/27801/1787819641451.webp"
+      ]
+    },
+    {
+      "id": "repeatable-request",
+      "products": [
+        "credits"
+      ],
+      "roles": [
+        "group-title",
+        "request-type",
+        "scope-choice",
+        "contract",
+        "period",
+        "add-request",
+        "remove-request"
+      ],
+      "rule": "Общие действия формы вынести из повторяемой карточки; пояснение периода относится к паре дат.",
+      "evidence": [
+        "https://digital.sber.ru/images/27069/1785915138157.webp"
+      ]
+    },
+    {
+      "id": "review-with-signature-panel",
+      "products": [
+        "digital_ruble"
+      ],
+      "roles": [
+        "readonly-summary",
+        "consent",
+        "document-link",
+        "pending-status",
+        "sign-action"
+      ],
+      "rule": "Промежуточный статус и действие могут находиться рядом с резюме. Не заменять их полноэкранным финальным исходом.",
+      "evidence": [
+        "https://digital.sber.ru/images/27637/1788959993189.webp"
+      ]
+    },
+    {
+      "id": "conditional-counterparty-details",
+      "products": [
+        "loc"
+      ],
+      "roles": [
+        "bank-choice",
+        "account",
+        "expand-details",
+        "contact-optional",
+        "amount",
+        "vat-choice",
+        "date"
+      ],
+      "rule": "Скрываемая детализация реквизитов и необязательный контакт не являются пустым декоративным описанием.",
+      "evidence": [
+        "https://digital.sber.ru/images/28803/1791744073502.png"
+      ]
+    },
+    {
+      "id": "approval-history-panel",
+      "products": [
+        "banking_support"
+      ],
+      "roles": [
+        "participant-role",
+        "state-icon",
+        "planned-time",
+        "actual-time",
+        "close-panel"
+      ],
+      "rule": "История согласования является отдельной панелью. Состав и порядок участников определяются конкретным реестром.",
+      "evidence": [
+        "https://digital.sber.ru/images/25231/1779693969217.png"
+      ]
+    },
+    {
+      "id": "external-service-consent",
+      "products": [
+        "products"
+      ],
+      "roles": [
+        "consent-title",
+        "data-scope",
+        "terms-link",
+        "consent-action"
+      ],
+      "rule": "Внешний этап согласия отделять от формы настройки услуги. Ссылка на условия и действие имеют смысловое содержание.",
+      "evidence": [
+        "https://digital.sber.ru/images/30016/1795096238611.webp"
+      ]
+    }
+  ],
+  "proposedVisibilityPolicy": [
+    {
+      "role": "description",
+      "showWhen": "Есть подтверждённое пояснение к этому полю/блоку",
+      "otherwise": "Скрыть однозначный необязательный блок, не весь компонент"
+    },
+    {
+      "role": "tooltip",
+      "showWhen": "Есть текст подсказки",
+      "otherwise": "Убрать пустой триггер вопроса; проверить, что он не открывает нужное действие"
+    },
+    {
+      "role": "functional-icon",
+      "showWhen": "Иконка открывает список, календарь, действие или обозначает состояние",
+      "otherwise": "Не скрывать массовым правилом icon=false"
+    },
+    {
+      "role": "link",
+      "showWhen": "Есть конкретное действие/документ",
+      "otherwise": "Убрать шаблонный текст и его необязательный контейнер"
+    },
+    {
+      "role": "contextual-message",
+      "showWhen": "Есть причина предупреждения/информации в текущем состоянии",
+      "otherwise": "Не оставлять демонстрационное сообщение"
+    },
+    {
+      "role": "value",
+      "showWhen": "Задано значение пользователя/источника или есть реализованный расчёт",
+      "otherwise": "Не сохранять демонстрационное число как результат"
+    }
+  ],
+  "transferPolicy": "Only selected derived profile summary; no screenshot or full article transmission."
+}

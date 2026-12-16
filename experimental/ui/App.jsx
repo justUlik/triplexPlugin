@@ -1,3 +1,4 @@
+import productKnowledge from '../knowledge/product-context.json';
 import React, {useEffect} from 'react';
 import controller from './ui.js';
 
@@ -11,6 +12,8 @@ export default function App() {
     <p>E0–E3 — требования и план; E4–E7 — макет, проверка, адресные правки и описание сценария.</p>
     <label>Код подключения экспериментального моста<input id="token" type="password" autoComplete="off" placeholder="Из терминала моста на порту 43128" /></label>
     <p className="hint">Результаты и приёмка хранятся до закрытия окна. Экспорт — последние 20 записей со снимками принятых результатов. Код подключения в экспорт не включается.</p>
+    <label>Продукт<select id="product" defaultValue=""><option value="">Без продуктового контекста</option>{productKnowledge.profiles.map(p=><option key={p.id} value={p.id}>{p.name}{p.scenarios.length?'':' — нет подробного исследования'}</option>)}</select></label>
+    <p id="productStatus" className="hint">В запрос уйдёт только выбранный профиль: термины, сценарии и текстовые рекомендации. Исследование выборочное; полный официальный текстовый стандарт не получен.</p>
     <section><h2>E0 · Связь и контрольный ответ</h2>
       <button id="health">Проверить мост</button><button id="prepare0">Показать запрос E0</button><button id="run0" className="primary">Вызвать GigaCode</button>
       <p id="connectionStatus" role="status" aria-live="polite" />
@@ -41,7 +44,7 @@ export default function App() {
       <button id="accept3">Принять план формы</button>
     </section>
     <section><h2>E4 · Компоненты и применение</h2>
-      <p>Создаётся отдельный результат рядом с исходным FRAME. Подписи размещаются рядом с экземплярами; варианты подбираются по плану, бизнес-правила не исполняются. Island заполняется после отсоединения экземпляра. Финальные статусы — отдельные экраны.</p>
+      <p>Создаётся отдельный результат рядом с исходным FRAME. Тексты заполняются внутри распознанных слотов компонентов, пустые шаблонные элементы скрываются. Неизвестная структура отмечается предупреждением и внешним текстом. Варианты подбираются по плану, бизнес-правила не исполняются. Island заполняется после отсоединения экземпляра. Финальные статусы — отдельные экраны.</p>
       <p id="canvasRuntimeStatus" className="hint" role="status" />
       <button id="canvasLibraries">1. Загрузить список библиотек E4</button>
       <p id="canvasLibraryStatus" role="status" />

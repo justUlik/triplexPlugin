@@ -1,0 +1,20 @@
+{
+  "id": "settings",
+  "name": "Настройки",
+  "catalogUrl": "https://digital.sber.ru/help/business/sbbol/settings",
+  "catalogAccess": "available",
+  "reviewedAt": "2026-12-16",
+  "sendToGigaCode": true,
+  "complete": false,
+  "coverage": "scenario-partial",
+  "scenarios": [
+    {
+      "source": "https://digital.sber.ru/help/business/sbbol/settings/1c/100604",
+      "observedRoles": [],
+      "notes": "Найдена отдельная инструкция интеграции 1С. Состав её полей ещё не выделен; общую форму настроек не считать изученной.",
+      "coverage": "text-partial"
+    }
+  ],
+  "visualEvidence": [],
+  "transferPolicy": "Only selected derived profile summary; no screenshot or full article transmission."
+}
