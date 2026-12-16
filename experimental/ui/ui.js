@@ -13,7 +13,7 @@ function mountLabUI({document:doc=globalThis.document,window:win=globalThis.wind
   const bind=(id,event,handler)=>{const target=$(id),key='on'+event,previous=target[key];target[key]=handler;handlers.push(()=>{if(target[key]===handler)target[key]=previous;});};
   const state = {busy:false,accepted:Array(8).fill(false),valid:Array(8).fill(false),evidence:Array(8).fill(null),canvasPending:null,canvasDraft:null,mappingRows:[],canvasRevision:null,canvasLibraryLoaded:false,rootId:null,snapshot:null,frame:null,frameEvidence:null,frameRequest:null,records:[],pending:null,pendingLibrary:null,libraryRequest:null,libraryCount:0,sequence:0,recordSequence:0};
   const uiLibraryProtocol='libraries-v2';
-  const canvasRevision='e4-form-layout-v9';
+  const canvasRevision='e4-context-mocks-v10';
   let libraryTimer;
   let inspectionTimer;
   $('status0').textContent='Ещё не проверено.';
@@ -39,7 +39,7 @@ function mountLabUI({document:doc=globalThis.document,window:win=globalThis.wind
     $('prepare3').disabled=$('run3').disabled=state.busy||!state.accepted[2]||!state.frame||!state.evidence[2]?.validation?.parsed?.requirements?.length;
     for (let i=0;i<4;i++) $('accept'+i).disabled=state.busy||!state.valid[i]||state.accepted[i]||(i===2?!state.accepted[0]:i>0&&!state.accepted[i-1]);
     $('export').disabled=state.busy||!state.records.length;
-    for(const id of ['canvasLibraries','canvasLibrary','review5','revisionText','revisionTarget'])$(id).disabled=state.busy;
+    for(const id of ['canvasLibraries','canvasLibrary','mockData4','review5','revisionText','revisionTarget'])$(id).disabled=state.busy;
     $('canvasLibraries').disabled=state.busy||Boolean(state.libraryRequest);
     for(const checkbox of $('canvasLibrary').querySelectorAll?.('input')||[])checkbox.disabled=state.busy||Boolean(state.libraryRequest);
     $('canvasSelectAll').disabled=$('canvasSelectNone').disabled=state.busy||Boolean(state.libraryRequest)||!state.canvasLibraryLoaded||!state.libraryCount;
@@ -305,10 +305,11 @@ function mountLabUI({document:doc=globalThis.document,window:win=globalThis.wind
   bind('canvasLibrary','change',canvasLibrariesChanged);
   bind('canvasSelectAll','click',()=>{if(disposed||state.busy||!state.canvasLibraryLoaded)return;for(const checkbox of $('canvasLibrary').querySelectorAll('input'))checkbox.checked=true;canvasLibrariesChanged();});
   bind('canvasSelectNone','click',()=>{if(disposed||state.busy)return;for(const checkbox of $('canvasLibrary').querySelectorAll('input'))checkbox.checked=false;canvasLibrariesChanged();});
+  bind('mockData4','change',()=>{state.canvasDraft=null;clearMappings();$('status4').textContent=state.rootId?'Для изменения примеров сначала откатите результат E4.':'Подготовьте сопоставление для выбранного режима примеров.';controls();});
   bind('prepare4','click',()=>{
     if(!state.accepted[3]||state.rootId||state.canvasRevision!==canvasRevision||!state.canvasLibraryLoaded||!canvasLibraryKeys().length)return;
     state.canvasDraft=null;clearMappings();
-    canvasAction(4,'prepare',{plan:state.evidence[3].validation.parsed,frameId:state.frame.id,libraryKeys:canvasLibraryKeys()},result=>{state.canvasDraft=result;mappingPreview(result);$('status4').textContent=result.recommendationSummary.missing?'Есть элементы без подходящего компонента — они отмечены в списке. Остальные предложения готовы.':'Компоненты подобраны. Проверьте предложения и примените; менять каждую позицию вручную не требуется.';});
+    canvasAction(4,'prepare',{plan:state.evidence[3].validation.parsed,frameId:state.frame.id,libraryKeys:canvasLibraryKeys(),mockData:$('mockData4').checked},result=>{state.canvasDraft=result;mappingPreview(result);$('status4').textContent=result.recommendationSummary.missing?'Есть элементы без подходящего компонента — они отмечены в списке. Остальные предложения готовы.':'Компоненты подобраны. Проверьте предложения и примените; менять каждую позицию вручную не требуется.';});
   });
   bind('apply4','click',()=>{
     if(!state.accepted[3]||!state.canvasDraft||state.rootId)return;

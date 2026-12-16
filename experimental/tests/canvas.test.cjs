@@ -17,7 +17,7 @@ test('E4 creates semantic Islands and separate final screens while preserving th
   const root=f.api.getNodeById(result.rootId);assert.equal(root.children.length,3);
   const form=root.children[0];assert.equal(form.children.length,2);assert.ok(form.children[1].y>=form.children[0].y+form.children[0].height);
   assert.equal(result.snapshot.elements.filter(e=>e.component==='Island').length,2);
-  assert.equal(root.children[1].children.filter(n=>n.type==='INSTANCE').length,1);
+  assert.equal(root.children[1].children.find(n=>n.name==='Панель состояния').children.filter(n=>n.type==='INSTANCE').length,1);
   assert.equal(result.snapshot.pinned,false);assert.equal(result.checks.sourceReferenceUnchanged,true);
   await assert.rejects(runtime.run('apply',{}),/Сначала|уже/);
   await runtime.run('rollback');assert.equal(root.removed,true);assert.equal(labCanvasTree(f.source),original);
@@ -139,7 +139,7 @@ test('E4 prepare, apply and E5 never read the source FRAME children',async()=>{
 });
 test('E4 version probe reads neither the canvas nor library APIs',async()=>{
   const api=new Proxy({},{get(){throw new Error('Probe must not access the document');}});
-  const info=await labCreateCanvasRuntime(api).run('version');assert.equal(info.runtimeRevision,'e4-form-layout-v9');assert.equal(info.scanScope,'libraries-only');
+  const info=await labCreateCanvasRuntime(api).run('version');assert.equal(info.runtimeRevision,'e4-context-mocks-v10');assert.equal(info.scanScope,'libraries-only');
 });
 
 test('E4 retains all selected large catalogs and pages the complete candidate index',async()=>{
@@ -342,13 +342,13 @@ test('E4 fits cards to content, overrides inherited auto layout and stretches fi
  const instance=f.api.getNodeById(result.snapshot.elements.find(e=>e.id==='name').nodeId);assert.equal(instance.x,24);assert.equal(instance.width,card.width-48);
  const label=instance.parent.children.find(n=>n.characters==='Имя');assert.ok(label.y<instance.y,'external label precedes input');
 });
-test('E4 separates explicitly planned signature stage and centers compact result screens',async()=>{
+test('E4 separates signature stage and retains data beside the result panel',async()=>{
  const f=fixture();f.plan.groups[1].screen='signature';const {result}=await applied(f),root=f.api.getNodeById(result.rootId);
  assert.equal(result.snapshot.elements.find(e=>e.id==='address').screen,'signature');
- const signature=root.children.find(n=>n.name==='Подпись');assert.ok(signature);assert.equal(signature.children.length,1);
+ const signature=root.children.find(n=>n.name==='Подпись');assert.ok(signature);assert.ok(signature.children.some(n=>n.name==='Панель состояния'));assert.ok(signature.children.some(n=>n.name.startsWith('Сведения')));
  assert.equal(root.children[0].children.length,1);
  const status=f.api.getNodeById(result.snapshot.elements.find(e=>e.id==='success').nodeId);
- assert.equal(status.x,(status.parent.width-status.width)/2);assert.ok(status.parent.height<708);
+ assert.equal(status.parent.name,'Панель состояния');assert.equal(status.x,(status.parent.width-status.width)/2);
 });
 test('E4 removes sample monetary values and localizes the SMS placeholder without inventing a calculation',async()=>{
  const {labFillComponent}=require('../main.js'),f=fixture(),n=new f.Node('INSTANCE','Amount'),amount=new f.Node('TEXT','Amount');amount.characters='8 967 452,31 ₽';n.appendChild(amount);

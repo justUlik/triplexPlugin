@@ -54,7 +54,7 @@ test('E6 and E7 carry only the explicitly selected product and preserve snapshot
 
 test('E7 respects separate signature stages and rejects a graph mixing different screens',async()=>{
  const {prepare,evaluatePrepared}=await core,a=await input();
- a.snapshot.elements.find(e=>e.id==='address').screen='signature';a.plan.groups[1].screen='signature';
+ a.snapshot.elements.find(e=>e.id==='address').screen='signature';a.plan.groups[1].screen='signature';delete a.snapshot.views; // Legacy snapshot without view metadata.
  const request=prepare({stage:'E7',input:{snapshot:a.snapshot,requirements:a.requirements,plan:a.plan}}),flow=graph();
  assert.equal(evaluatePrepared(request,JSON.stringify(flow)).validation.valid,false);
  flow.nodes[0].itemIds=['name'];flow.nodes.push({id:'sign',title:'Подпись',kind:'form',itemIds:['address'],requirementIds:['r2']});

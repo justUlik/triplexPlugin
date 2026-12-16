@@ -1440,9 +1440,66 @@ function labRecommendBinding(entry,plan,candidates){
   return {candidate:best.candidate,confidence,reason:reason.join('; ')};
 }
 
+// Actions, controls and state components are not data to retain on signature/result screens.
+const labContextExcluded=['Button','ButtonIcon','ButtonDropdown','ButtonDropdownExtended','StatusTracker','SMSField','Title','Tooltip','AlertContext','AlertProcess','Checkbox','Radio','Link','Divider','Gap','HelpBox','UploadZone'];
+// Synthetic presentation data is generated locally, independently of product and model output.
+// Patterns are matched at word starts of the normalized label. Order matters: the kind of value
+// (requisite, date, rate, count, money) wins over the subject it belongs to ("ИНН эмитента" is a number).
+const labMockComponents=['Text','TextField','NumberField','AmountField','Amount','DateField','DateRange','MonthYearField','SelectField','SelectExtendedField','MultiselectField','SuggestField','MaskedField','TextareaField'];
+const labMockExamples=[
+  ['инн(?: |$)','0000000000'],['кпп(?: |$)','000000000'],['огрн','0000000000000'],['бик(?: |$)','000000000'],['снилс','000-000-000 00'],
+  ['телефон','+7 900 000-00-00'],['email|e mail|электронн[а-я]* почт','user@example.test'],
+  ['время','15.01.2027 12:00'],
+  ['дата|срок|погашен|действует до|окончани','15.01.2027'],
+  ['ставк|процент|дол[яи](?: |$)','12,5 %'],
+  ['количеств|кол во','10'],
+  ['цена|стоимост|номинал|тариф','1 000,00 ₽'],
+  ['сумма|итого|баланс|остаток|лимит','10 000,00 ₽'],
+  ['периодичн|частота|выплат','Ежемесячно'],
+  ['доход|комисси|вознагражден|налог','1 250,00 ₽'],
+  ['счет','40702810000000000000'],['кошел','Демо-кошелёк'],
+  ['идентификатор|номер|код(?:а|у|ом)?(?: |$)','DEMO-001'],
+  ['ф и о|фио|подписант|руководител|представител|сотрудник|владел|фамили|имя(?: |$)','Примеров Алексей Иванович'],
+  ['должност','Генеральный директор'],
+  ['адрес','г. Москва, ул. Примерная, д. 1'],['почт','user@example.test'],
+  ['валют','RUB'],['страна|гражданств','Россия'],['город','Москва'],
+  ['назначени','Оплата по договору DEMO-001'],
+  ['описани|комментари|примечани','Пример текста описания'],
+  ['услови|документ|договор|файл|оферт|ссылк','Смотреть']
+].map(([words,value])=>[new RegExp('(?:^| )(?:'+words+')'),value]);
+function labMockParty(words){
+  if(/(?:^| )банк/.test(words))return 'АО «Демо Банк»';
+  return /(?:^| )(?:эмитент|организац|компани|предприяти|юридическ|получател|отправител|плательщик|поставщик|покупател|продав|контрагент|заявител|клиент|заемщик|кредитор)/.test(words)?'ООО «Демо Компания»':null;
+}
+// Instructional or legal copy is not a field: it has no value to illustrate.
+function labMockSentence(value){
+  const label=String(value||'').trim();
+  return label.length>60||/[!?;]/.test(label)||/[a-zа-яё]{4,}\.(?:\s|$)/i.test(label)||label.split(/\s+/).length>6;
+}
+function labMockValue(item,context=''){
+  if(item.value!==undefined)return {value:item.value,source:'plan'};
+  if(!labMockComponents.includes(item.component))return null;
+  const mock=value=>({value,source:'mock'});
+  const fallback={NumberField:'10',AmountField:'10 000,00 ₽',Amount:'10 000,00 ₽',DateField:'15.01.2027',DateRange:'15.01.2027 — 15.02.2027',MonthYearField:'01.2027'}[item.component];
+  const typed={NumberField:/^\d+(?:,\d+)?$/,AmountField:/₽/,Amount:/₽/,DateField:/^\d{2}\.\d{2}\.\d{4}$/}[item.component];
+  if(item.options?.length&&!fallback)return mock(item.options[0].label);
+  if(!labMockSentence(item.label)){
+    const label=labBindingWords(item.label);
+    let value=null;
+    if(/(?:^| )(?:наименован|назван)/.test(label))value=labMockParty(label)||labMockParty(labBindingWords(context))||'Пример наименования';
+    for(const [pattern,example] of labMockExamples){if(value)break;if(pattern.test(label)&&(example!=='Смотреть'||item.component==='Text'))value=example;}
+    value=value||labMockParty(label);
+    if(value&&item.component==='NumberField')value=value.replace(/ %$/,'');
+    if(value&&(!typed||typed.test(value))&&!['DateRange','MonthYearField'].includes(item.component))return mock(value);
+  }
+  if(fallback)return mock(fallback);
+  if(item.component==='Text')return !item.description&&labBindingWords(item.label).split(' ').length<=4&&!labMockSentence(item.label)?mock('Пример значения'):null;
+  return mock({TextareaField:'Пример текста',SelectField:'Пример варианта',SelectExtendedField:'Пример варианта',MultiselectField:'Пример варианта'}[item.component]||'Пример значения');
+}
+
 // Local adapter: inspect only a newly created instance, never the source page.
 // This contract deliberately contains no product research or model instructions.
-async function labFillComponent(api, instance, item) {
+async function labFillComponent(api, instance, item, sample=null) {
   const nodes=[],seen=new Set();
   function visit(n,depth){
     if(depth>60||nodes.length>=1500||seen.has(n.id))throw new Error('Экземпляр слишком сложен для безопасного заполнения E4.');
@@ -1467,13 +1524,22 @@ async function labFillComponent(api, instance, item) {
   if(primary){await write(primary,item.label);if(typography||item.component==='StatusTracker'){primary.fontSize=item.component==='Text'||item.component==='CodeText'?16:24;primary.fills=[{type:'SOLID',color:{r:0.12,g:0.14,b:0.16}}];}}
   if(description&&item.description)await write(description,item.description);
   const amountTexts=item.component==='Amount'?texts.filter(n=>matches('value').includes(n)||/\d/.test(n.characters)&&/^[\d\s.,₽$€ррубRUB—–-]+$/i.test(n.characters)):[];
-  if(amountTexts.length===1){await write(amountTexts[0],item.value||'—');amountTexts[0].fontSize=24;amountTexts[0].fills=[{type:'SOLID',color:{r:0.12,g:0.14,b:0.16}}];}
+  if(amountTexts.length===1){await write(amountTexts[0],item.value||sample?.value||'—');amountTexts[0].fontSize=24;amountTexts[0].fills=[{type:'SOLID',color:{r:0.12,g:0.14,b:0.16}}];}
   const placeholderTexts=texts.filter(n=>['type code','placeholder','введите код'].includes(normalize(n.characters))||normalize(n.name)==='placeholder');
   if(item.component==='SMSField'&&placeholderTexts.length===1)await write(placeholderTexts[0],'Введите код');
+  let sampleSlot=amountTexts.length===1?amountTexts[0]:null;
+  if(sample&&!sampleSlot){
+    const values=matches('value').filter(n=>n!==primary);
+    if(values.length===1){sampleSlot=values[0];await write(sampleSlot,sample.value);sampleSlot.fills=[{type:'SOLID',color:{r:.12,g:.14,b:.16}}];
+      let current=sampleSlot;while(current&&current!==instance){current.visible=true;current=current.parent;}
+      for(const placeholder of placeholderTexts)if(placeholder!==sampleSlot&&placeholder!==primary)placeholder.visible=false;
+    }
+  }
+
 
   if(typography&&primary){
     const keep=new Set([instance]);
-    for(const slot of [primary,description&&item.description?description:null].filter(Boolean)){
+    for(const slot of [primary,sampleSlot,description&&item.description?description:null].filter(Boolean)){
       let current=slot;while(current&&current!==instance){keep.add(current);current=current.parent;}
     }
     for(const n of nodes)if(!keep.has(n))n.visible=false;
@@ -1482,7 +1548,7 @@ async function labFillComponent(api, instance, item) {
   // Hide only explicitly identified optional slots or exact demo text. Never blanket-hide icons.
   const demo=/^(?:label|value|typed value|tab name|type code|an explanatory[^\n]*|description|(?:\(\d+\) )?description\.?|link text|button text|this message provides (?:additional )?context or highlights important information to note\.)$/i;
   for(const n of texts){
-    if(n===primary||n===description&&item.description||amountTexts.includes(n)||item.component==='SMSField'&&placeholderTexts.includes(n))continue;
+    if(n===primary||n===sampleSlot||n===description&&item.description||amountTexts.includes(n)||item.component==='SMSField'&&placeholderTexts.includes(n))continue;
     if(demo.test(String(n.characters||'').trim().replace(/\s+/g,' ')))n.visible=false;
   }
   for(const role of ['description','link','message','tooltip','button']){
@@ -1497,10 +1563,10 @@ async function labFillComponent(api, instance, item) {
       if(!visibleText&&(hiddenDemo||role==='tooltip'||role!=='button'&&!descendants.some(c=>c.type==='INSTANCE')))n.visible=false;
     }
   }
-  return {label:primary,value:amountTexts.length===1?amountTexts[0]:null,description:description&&item.description?description:null,warnings:[...(!primary&&item.component!=='Amount'?['Внутренняя подпись не определена однозначно; использован внешний текст.']:[]),...(item.description&&!description?['Внутреннее пояснение не определено однозначно; использован внешний текст.']:[])]};
+  return {label:primary,value:sampleSlot,description:description&&item.description?description:null,warnings:[...(!primary&&item.component!=='Amount'?['Внутренняя подпись не определена однозначно; использован внешний текст.']:[]),...(item.description&&!description?['Внутреннее пояснение не определено однозначно; использован внешний текст.']:[])]};
 }
 
-const labCanvasProtocol='e4-form-layout-v9';
+const labCanvasProtocol='e4-context-mocks-v10';
 function labCanvasReference(node){
   // E4 uses the FRAME as a position/size reference, never as a tree to inspect.
   return JSON.stringify({id:node.id,type:node.type,name:node.name,parentId:node.parent?.id,removed:node.removed,locked:node.locked,x:node.x,y:node.y,width:node.width,height:node.height,absoluteTransform:node.absoluteTransform});
@@ -1534,6 +1600,7 @@ function labCreateCanvasRuntime(api){
   function snapshotCurrent(id,pinned=true){if(typeof id!=='string'||!id.trim())throw new Error('Нужен ID актуального снимка E5.');return activeCurrent(id,pinned);}
   function registry(a){
     const inside=node=>{let current=node;for(let depth=0;current&&depth<=100;depth++,current=current.parent)if(current.id===a.root.id)return true;return false;};
+    for(const ids of a.mirrors.values())for(const id of ids){const copy=find(id);if(!copy||copy.removed||!inside(copy))throw new Error('Копия данных на экране состояния удалена. Повторите E4.');}
     return a.entries.map(e=>{const n=find(e.nodeId),label=find(e.labelId);if(!n||n.removed||!label||label.removed||!inside(n)||!inside(label))throw new Error('Один из управляемых элементов удалён. Повторите E4.');return {id:e.id,nodeId:n.id,component:e.component,label:label.characters,editable:label.type==='TEXT',visible:n.visible!==false||label.parent?.id===n.parent?.id&&label.visible!==false,screen:e.screen||'form'};});
   }
   function audit(){
@@ -1541,18 +1608,19 @@ function labCreateCanvasRuntime(api){
     const elements=registry(a),stamp=labCanvasTree(a.root);
     const manualChanges=stamp!==a.writeStamp;
     a.hasManualChanges=Boolean(a.hasManualChanges||manualChanges);
-    a.snapshot={snapshotId:uid('snapshot'),rootId:a.root.id,pinned:false,elements,limitations:[...a.limitations]};
+    a.snapshot={snapshotId:uid('snapshot'),rootId:a.root.id,pinned:false,elements,views:a.views,limitations:[...a.limitations]};
     a.snapshotStamp=stamp;
     return {snapshot:a.snapshot,manualChanges,rootId:a.root.id,checks:{elementsPresent:true,treeReadable:true,sourceReferenceUnchanged:Boolean(find(a.frameId)&&labCanvasReference(find(a.frameId))===a.sourceStamp)},warnings:a.limitations};
   }
   async function prepare(input){
     draft=null;
     labValidateCanvasPlan(input.plan);
+    if(input.mockData!==undefined&&typeof input.mockData!=='boolean')throw new Error('mockData должен быть boolean.');
     const frame=target(input.frameId),pageId=referencePage(frame);
     if(!pageId)throw new Error('У исходного FRAME нет доступной страницы. Выберите другой FRAME в E1.');
     const requested=input.libraryKeys===undefined?(input.libraryKey===undefined?[]:[input.libraryKey]):input.libraryKeys;
     if(!Array.isArray(requested)||!requested.length||requested.length>256||requested.some(k=>typeof k!=='string'||!k.trim())||new Set(requested).size!==requested.length||input.libraryKeys!==undefined&&input.libraryKey!==undefined)throw new Error('Сначала отметьте нужные библиотеки в E4. Без явного выбора каталоги не читаются.');
-    const d={id:uid('draft'),frameId:frame.id,pageId,sourceStamp:labCanvasReference(frame),plan:JSON.parse(JSON.stringify(input.plan))};
+    const d={id:uid('draft'),frameId:frame.id,pageId,sourceStamp:labCanvasReference(frame),plan:JSON.parse(JSON.stringify(input.plan)),mockData:input.mockData===true};
     sourceCurrent(d);
     const candidates=new Map(),warnings=[],catalogs=[];
     if(typeof api.getLibraryByKeyAsync!=='function')throw new Error('API библиотеки недоступен.');
@@ -1582,7 +1650,7 @@ function labCreateCanvasRuntime(api){
       return {id:entry.id,label:entry.label,component:entry.component,selectedKey:recommendation.candidate?.key||'',selectedCandidate:recommendation.candidate?candidateSummary(recommendation.candidate):null,confidence:recommendation.confidence,reason:recommendation.reason,exactCount:exact.length,candidateCount:[...candidates.values()].filter(c=>c.knowledgeName===entry.component).length+unknownCount};
     });
     const recommendationSummary={total:choices.length,proposed:choices.filter(c=>c.selectedKey).length,review:choices.filter(c=>c.selectedKey&&c.confidence!=='high').length,missing:choices.filter(c=>!c.selectedKey).length};
-    return {draftId:d.id,frameId:frame.id,choices,recommendationSummary,warnings,catalogs,runtimeRevision:labCanvasProtocol,scanScope:'libraries-only',scannedNodes:0,limitations:['Island создаётся из выбранного компонента с отсоединением экземпляра и заменой его содержимого.','Однозначные текстовые слоты заполняются внутри экземпляров; при неизвестной структуре используется внешний текст с предупреждением. Вариант выбирается по реальному ключу. Required, options и значения полей не устанавливаются автоматически; интерактивность и бизнес-правила не исполняются.','Каждый StatusTracker размещается на отдельном экране результата. Исходный FRAME сохраняется.','Откат и реестр доступны в текущем сеансе плагина.']};
+    return {draftId:d.id,frameId:frame.id,mockData:d.mockData,choices,recommendationSummary,warnings,catalogs,runtimeRevision:labCanvasProtocol,scanScope:'libraries-only',scannedNodes:0,limitations:['Island создаётся из выбранного компонента с отсоединением экземпляра и заменой его содержимого.','Однозначные текстовые слоты заполняются внутри экземпляров; при неизвестной структуре используется внешний текст с предупреждением. Вариант выбирается по реальному ключу. Required, options и значения полей не устанавливаются автоматически; интерактивность и бизнес-правила не исполняются.','Каждый исход имеет отдельный экран с данными заявления слева и панелью StatusTracker справа; на узком экране панель располагается ниже. Исходный FRAME сохраняется.','Откат и реестр доступны в текущем сеансе плагина.']};
   }
   function candidateSummary(c){return {key:c.key,label:c.label,knowledgeName:c.knowledgeName||c.bindingType,variant:c.path||c.label,libraryKeys:c.libraries.map(l=>l.key)};}
   function candidatePage(input){
@@ -1609,6 +1677,9 @@ function labCreateCanvasRuntime(api){
     sourceCurrent(d);
     const entriesToBind=labBindingEntries(d.plan),ids=new Set(entriesToBind.map(e=>e.id));
     if(Object.keys(input.bindings).some(id=>!ids.has(id)))throw new Error('Неизвестный элемент сопоставления E4.');
+    const dataCount=d.plan.items.filter(i=>!labContextExcluded.includes(i.component)).length;
+    const contextScreenCount=d.plan.items.filter(i=>i.component==='StatusTracker').length+2;
+    if((dataCount*2+d.plan.groups.length*2)*contextScreenCount>3800)throw new Error('Слишком много данных и экранов для одного результата E4. Разделите сценарий на несколько прогонов.');
     const components=new Map(),imports=new Map();
     for(const entry of entriesToBind){
       const key=input.bindings[entry.id];if(!d.candidates.has(key))throw new Error('Не выбран реальный компонент для «'+entry.label+'».');
@@ -1632,7 +1703,10 @@ function labCreateCanvasRuntime(api){
       const frame=sourceCurrent(d),referenceStamp=labCanvasReference(frame),width=Math.max(360,frame.width||800);
       root.x=(frame.absoluteTransform?.[0]?.[2]??frame.x??0)+(frame.width||800)+64;root.y=frame.absoluteTransform?.[1]?.[2]??frame.y??0;
       api.currentPage.appendChild(root);
-      const entries=[],groups=new Map(),cursors=new Map(),layoutRanks=new Map(),warnings=[];
+      const entries=[],groups=new Map(),cursors=new Map(),layoutRanks=new Map(),mirrors=new Map(),warnings=[];
+      const tight=new Set(),resultScreens=new Set(),muted=[{type:'SOLID',color:{r:.45,g:.47,b:.49}}];
+      function groupContext(e,depth=0){const g=depth<64&&d.plan.groups.find(g=>g.id===e.parentId);return g?g.title+' '+groupContext(g,depth+1):'';}
+      const samples=new Map(d.plan.items.map(item=>[item.id,d.mockData?labMockValue(item,groupContext(item)):item.value!==undefined?{value:item.value,source:'plan'}:null]));
       function makeFrame(parent,name,x=0){const n=own(api.createFrame());n.name=name;n.fills=[];n.clipsContent=false;n.layoutMode='NONE';parent.appendChild(n);n.x=x;n.y=0;n.resize(width,120);cursors.set(n.id,24);return n;}
       function makeText(parent,value,y,size=16){const n=own(api.createText());n.fontName=font;n.fontSize=size;n.characters=value;n.fills=[{type:'SOLID',color:{r:0.12,g:0.14,b:0.16}}];parent.appendChild(n);n.x=24;n.y=y;n.resize(Math.max(100,parent.width-48),Math.max(24,n.height||24));n.textAutoResize='HEIGHT';return n;}
       const form=makeFrame(root,'Исходная форма'),screens=new Map([['form',form]]);
@@ -1640,6 +1714,7 @@ function labCreateCanvasRuntime(api){
       function screenFor(name){if(!screens.has(name))screens.set(name,makeFrame(root,name==='review'?'Проверка данных':'Подпись',++screenIndex*(width+64)));return screens.get(name);}
       function screenOf(e){return e.screen||(e.parentId===null?'form':screenOf(d.plan.groups.find(g=>g.id===e.parentId)));}
 
+      if(d.mockData){const mark=makeText(form,'Моковые данные · пример заполнения',24,12);layoutRanks.set(mark.id,-2);cursors.set(form.id,mark.y+mark.height+16);}
       function cursor(n){return cursors.get(n.id)||24;}
       function finish(n,y){cursors.set(n.id,y);if(n.height<y+24)n.resize(n.width,y+24);}
       function group(g){
@@ -1656,8 +1731,9 @@ function labCreateCanvasRuntime(api){
       for(const item of d.plan.items){
         const isStatus=item.component==='StatusTracker';
         const parent=isStatus?makeFrame(root,'Результат · '+item.label,(++screenIndex)*(width+64)):item.parentId===null?screenFor(screenOf(item)):groups.get(item.parentId);
+        if(isStatus)resultScreens.add(parent);
         const instance=own(components.get(item.id).createInstance());parent.appendChild(instance);instance.name=item.component+' · '+item.label;
-        const content=await labFillComponent(api,instance,item);sourceCurrent(d);
+        const content=await labFillComponent(api,instance,item,samples.get(item.id));sourceCurrent(d);
         for(const warning of content.warnings)warnings.push(item.label+': '+warning);
         const label=content.label||makeText(parent,item.label,cursor(parent));
         if(!content.label&&!isStatus)parent.appendChild(instance);
@@ -1682,29 +1758,103 @@ function labCreateCanvasRuntime(api){
 
         entries.push({id:item.id,nodeId:instance.id,labelId:label.id,component:item.component,screen:isStatus?'result':screenOf(item)});
         let next=Math.max(label.parent===parent?label.y+label.height:0,instance.visible===false?0:instance.y+instance.height)+16;
+        const sample=samples.get(item.id);
+        if(sample&&item.component==='Text'&&content.label){content.label.fontSize=14;content.label.fills=muted;}
+        if(sample&&!content.value){const value=makeText(parent,sample.value,next-12);value.name='Пример значения · '+item.id;tight.add(value.id);next=value.y+value.height+16;if(item.parentId===null)layoutRanks.set(value.id,rank);}
         if(item.description&&!content.description){const note=makeText(parent,item.description,next);if(item.parentId===null)layoutRanks.set(note.id,rank);next=note.y+note.height+16;}
         if(item.options?.length)warnings.push(item.label+': варианты выбора сохранены в плане, но не установлены в экземпляре.');
         finish(parent,next);
       }
       // Grow and reflow nested groups after their contents are placed.
       function reflow(parent){
-        let y=24;
+        let y=24,first=true;
         const ordered=[...(parent.children||[])];
         if(Array.from(screens.values()).includes(parent))ordered.sort((a,b)=>(layoutRanks.get(a.id)||0)-(layoutRanks.get(b.id)||0));
         for(const child of ordered){
           if(child.visible===false)continue;
           if([...groups.values()].includes(child))reflow(child);
-          child.y=y;y+=child.height+16;
+          // A sample value stays attached to its label instead of reading as a separate row.
+          if(!first)y+=tight.has(child.id)?4:16;
+          child.y=y;y+=child.height;first=false;
         }
-        parent.resize(parent.width,Math.max(80,y-16+24));
+        parent.resize(parent.width,Math.max(80,y+24));
       }
       for(const screen of screens.values())reflow(screen);
       for(const screen of root.children.filter(n=>!Array.from(screens.values()).includes(n))){let bottom=24;for(const child of screen.children||[])if(child.visible!==false)bottom=Math.max(bottom,child.y+child.height+24);screen.resize(screen.width,Math.max(320,bottom));}
+      // Signature/result states retain read-only data on the left, while their panel changes.
+      // These are view mirrors of accepted fields, not new requirements or editable copies.
+      const contextItems=d.plan.items.filter(item=>screenOf(item)==='form'&&!labContextExcluded.includes(item.component)&&!(['Text','Caption','CodeText'].includes(item.component)&&!samples.get(item.id)&&labMockSentence(item.label)));
+      function mirror(id,node){if(!mirrors.has(id))mirrors.set(id,[]);mirrors.get(id).push(node.id);}
+      function summaryCard(screen,title,groupId,items,x,y,cardWidth){
+        let card;
+        if(groupId&&components.has(groupId)){
+          const original=own(components.get(groupId).createInstance());card=own(original.detachInstance());for(const child of [...card.children])child.remove();
+        }else {card=own(api.createFrame());card.fills=[{type:'SOLID',color:{r:1,g:1,b:1}}];card.cornerRadius=24;}
+        screen.appendChild(card);card.name='Сведения · '+title;card.layoutMode='NONE';card.primaryAxisSizingMode='FIXED';card.counterAxisSizingMode='FIXED';card.clipsContent=false;card.x=x;card.y=y;card.resize(cardWidth,80);
+        const heading=makeText(card,title,24,20);if(groupId)mirror(groupId,heading);
+        let cy=heading.y+heading.height+20,col=0,rowHeight=0;
+        const columns=cardWidth>=520?2:1,cellWidth=(cardWidth-48-(columns-1)*24)/columns;
+        for(const item of items){
+          const sample=samples.get(item.id),paragraph=item.label.length>80||Boolean(item.description&&!sample);
+          if(paragraph&&col){cy+=rowHeight+16;col=0;rowHeight=0;}
+          const label=makeText(card,item.label,cy,paragraph?16:14);label.x=24+col*(cellWidth+24);label.resize(paragraph?cardWidth-48:cellWidth,label.height);mirror(item.id,label);
+          if(!paragraph)label.fills=muted;
+          let bottom=label.y+label.height;
+          const value=sample?.value||(paragraph?item.description:'—');
+          if(value){const text=makeText(card,value,bottom+4,16);text.name='Сведения: значение · '+item.id;text.x=label.x;text.resize(paragraph?cardWidth-48:cellWidth,text.height);bottom=text.y+text.height;}
+          rowHeight=Math.max(rowHeight,bottom-cy);
+          if(paragraph||++col===columns){cy+=rowHeight+16;col=0;rowHeight=0;}
+        }
+        if(col)cy+=rowHeight+16;
+        card.resize(cardWidth,Math.max(100,cy-16+24));return card;
+      }
+      function contextScreen(screen){
+        if(!contextItems.length)return;
+        const panelNodes=[...screen.children],wide=width>=880,panelWidth=wide?Math.min(400,Math.max(320,Math.round(width*.32))):width-48,leftWidth=wide?width-72-panelWidth:width-48;
+        let headerTop=24;
+        if(d.mockData){const mark=makeText(screen,'Моковые данные · пример заполнения',16,12);mark.fills=muted;headerTop=mark.y+mark.height+8;}
+        const header=own(api.createFrame());screen.appendChild(header);header.name='Шапка заявления';header.layoutMode='NONE';header.fills=[{type:'SOLID',color:{r:1,g:1,b:1}}];header.cornerRadius=24;header.x=24;header.y=headerTop;header.resize(width-48,80);
+        const titleItem=d.plan.items.find(i=>i.component==='Title'&&screenOf(i)==='form')||d.plan.items.find(i=>i.component==='Title');
+        const heading=makeText(header,titleItem?.label||frame.name||'Данные операции',24,24);
+        if(titleItem)mirror(titleItem.id,heading);
+        let headerBottom=heading.y+heading.height;
+        // A sent document is usually identified by number and date; shown only as a synthetic example.
+        if(d.mockData&&resultScreens.has(screen)){const stamp=makeText(header,'№ DEMO-001 от 15.01.2027',headerBottom+4,14);stamp.name='Пример номера и даты';stamp.fills=muted;headerBottom=stamp.y+stamp.height;}
+        header.resize(header.width,headerBottom+24);
+        const top=header.y+header.height+24;
+        let cy=top;
+        const buckets=new Map();
+        for(const item of contextItems){const key=item.parentId||'';if(!buckets.has(key))buckets.set(key,[]);buckets.get(key).push(item);}
+        for(const [groupId,items] of buckets){
+          const groupPlan=d.plan.groups.find(g=>g.id===groupId);
+          const card=summaryCard(screen,groupPlan?.title||'Данные',groupId,items,24,cy,leftWidth);cy+=card.height+24;
+        }
+        // The state panel is a card of its own. A semantic Island already is one, loose content gets a white card.
+        const managed=new Set(groups.values()),loose=panelNodes.some(node=>node.visible!==false&&!managed.has(node)),pad=loose?24:0,inner=panelWidth-pad*2;
+        const pane=own(api.createFrame());screen.appendChild(pane);pane.name='Панель состояния';pane.fills=loose?[{type:'SOLID',color:{r:1,g:1,b:1}}]:[];if(loose)pane.cornerRadius=24;pane.clipsContent=false;pane.layoutMode='NONE';pane.x=wide?48+leftWidth:24;pane.y=wide?top:cy;pane.resize(panelWidth,80);
+        function fitManaged(node,w){node.resize(w,node.height);for(const child of node.children||[]){if(managed.has(child))fitManaged(child,Math.max(100,w-48));else if(child.width>w-48)child.resize(Math.max(100,w-48),child.height);}reflow(node);}
+        let py=pad;
+        for(const node of panelNodes){
+          pane.appendChild(node);if(node.visible===false)continue;
+          if(managed.has(node))fitManaged(node,inner);
+          else if(wide&&node.type==='TEXT'){node.resize(inner,node.height);node.textAlignHorizontal='LEFT';}
+          else if(node.width>inner)node.resize(inner,node.height);
+          // Beside the data the panel reads from its left edge; stacked full-width content stays centred.
+          node.x=wide?pad:Math.max(pad,(panelWidth-node.width)/2);node.y=py;py+=node.height+16;
+        }
+        pane.resize(panelWidth,Math.max(loose?160:80,py-16+pad));screen.resize(width,Math.max(cy,pane.y+pane.height+24));
+      }
+      for(const screen of root.children.filter(node=>node!==form&&node.type==='FRAME'))contextScreen(screen);
       const maxHeight=Math.max(...root.children.map(n=>n.height));root.resize((screenIndex+1)*(width+64)-64,maxHeight);
       sourceCurrent(d);
-      active={root,frameId:d.frameId,pageId:d.pageId,sourceStamp:referenceStamp,entries,limitations:[...warnings,'Тексты заполняются внутри однозначно распознанных слотов. Неизвестные слоты используют внешний текст с предупреждением. Options, required и бизнес-условия не исполняются автоматически.','Альтернативные финальные статусы находятся на отдельных экранах.','Реестр описывает управляемые внутренние или внешние подписи; остальные внутренние правки проверяются человеком.','Реестр и откат доступны до закрытия плагина.']};
+      function belongs(node,screen){let current=node;for(let depth=0;current&&depth<=100;depth++,current=current.parent)if(current.id===screen.id)return true;return false;}
+      const views=root.children.map(screen=>{
+        const panelEntries=entries.filter(entry=>belongs(find(entry.nodeId),screen));
+        return {id:screen.id,screen:panelEntries.some(entry=>entry.component==='StatusTracker')?'result':panelEntries[0]?.screen||'form',contextIds:screen!==form&&contextItems.length?contextItems.map(item=>item.id):[],panelIds:panelEntries.map(entry=>entry.id)};
+      });
+      active={root,frameId:d.frameId,pageId:d.pageId,sourceStamp:referenceStamp,entries,mirrors,views,limitations:[...warnings,...(d.mockData?['Макет содержит синтетические моковые данные. Примеры не являются требованиями или результатом бизнес-расчёта.']:[]),'Тексты заполняются внутри однозначно распознанных слотов. Неизвестные слоты используют внешний текст с предупреждением. Options, required и бизнес-условия не исполняются автоматически.','Альтернативные финальные статусы находятся на отдельных экранах с сохранёнными сведениями заявления. Подпись и результат используют общий контекст данных; моковые значения не являются бизнес-расчётом.','Реестр описывает управляемые внутренние или внешние подписи; остальные внутренние правки проверяются человеком.','Реестр и откат доступны до закрытия плагина.']};
       active.writeStamp=labCanvasTree(root);draft=null;
-      return {rootId:root.id,created:true,sourceFrame:{id:frame.id,name:frame.name,pageId:d.pageId,width:frame.width,height:frame.height},referenceUpdated:referenceStamp!==d.sourceStamp,appliedBindings:entriesToBind.map(e=>({id:e.id,component:e.component,...candidateSummary(d.candidates.get(input.bindings[e.id]))})),...audit()};
+      return {rootId:root.id,created:true,mockData:d.mockData,mockValues:[...samples].filter(([,sample])=>sample?.source==='mock').map(([id,sample])=>({id,value:sample.value,source:'mock'})),sourceFrame:{id:frame.id,name:frame.name,pageId:d.pageId,width:frame.width,height:frame.height},referenceUpdated:referenceStamp!==d.sourceStamp,appliedBindings:entriesToBind.map(e=>({id:e.id,component:e.component,...candidateSummary(d.candidates.get(input.bindings[e.id]))})),...audit()};
     }catch(error){for(const node of created.reverse())if(!node.removed)try{node.remove();}catch{}active=null;throw error;}
   }
   function pin(input){const a=snapshotCurrent(input.snapshotId,false);a.snapshot={...a.snapshot,pinned:true};return {snapshot:a.snapshot,rootId:a.root.id};}
@@ -1723,6 +1873,7 @@ function labCreateCanvasRuntime(api){
       const entry=a.entries.find(e=>e.id===c.id);
       if(!c||Object.keys(c).some(k=>!['op','id','text'].includes(k))||c.op!=='setText'||!input.targetIds.includes(c.id)||ids.has(c.id)||!entry||typeof c.text!=='string'||!c.text.trim()||c.text.length>3000)throw new Error('Операция E6 вне подтверждённой области.');
       ids.add(c.id);const node=find(entry.labelId);if(node?.type!=='TEXT')throw new Error('Подпись E6 больше недоступна.');updates.push({node,before:node.characters,after:c.text,beforeHeight:node.height});
+      for(const id of a.mirrors.get(c.id)||[]){const copy=find(id);if(copy?.type!=='TEXT'||copy.characters!==node.characters)throw new Error('Копия данных на экране состояния изменена вручную. Сверьте её перед правкой E6.');updates.push({node:copy,before:copy.characters,after:c.text,beforeHeight:copy.height});}
     }
     for(const u of updates){const fonts=typeof u.node.getRangeAllFontNames==='function'&&u.node.characters.length?u.node.getRangeAllFontNames(0,u.node.characters.length):[u.node.fontName];for(const font of fonts){if(!font||typeof font.family!=='string')throw new Error('Не удалось определить шрифт подписи E6.');await api.loadFontAsync(font);}}
     snapshotCurrent(input.snapshotId);
@@ -1765,4 +1916,4 @@ if (typeof pixso !== 'undefined') {
     finally { labBusy = false; }
   };
 }
-if (typeof module !== 'undefined') module.exports = {labCatalog,labInspect,labLibraries,labSelectFrame,labCreateCanvasRuntime,labCanvasTree,labCanvasReference,labFillComponent,labCanvasProtocol,labValidateCanvasPlan,labBindingCatalog,labRecommendBinding};
+if (typeof module !== 'undefined') module.exports = {labCatalog,labInspect,labLibraries,labSelectFrame,labCreateCanvasRuntime,labCanvasTree,labCanvasReference,labFillComponent,labMockValue,labCanvasProtocol,labValidateCanvasPlan,labBindingCatalog,labRecommendBinding};

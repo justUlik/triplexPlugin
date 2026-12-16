@@ -6,11 +6,22 @@ const text=(v,max=6000)=>typeof v==='string'&&Boolean(v.trim())&&v.length<=max;
 const strings=v=>Array.isArray(v)&&v.length<=256&&v.every(s=>text(s));
 function bad(message){const e=new Error(message);e.status=400;throw e;}
 function snapshot(value){
-  if(!keys(value,['snapshotId','rootId','pinned','elements','limitations'])||!text(value.snapshotId,256)||!text(value.rootId,256)||value.pinned!==true||!Array.isArray(value.elements)||!value.elements.length||value.elements.length>512||!strings(value.limitations))bad('Нужен закреплённый снимок E5.');
+  if(!keys(value,['snapshotId','rootId','pinned','elements','views','limitations'])||!text(value.snapshotId,256)||!text(value.rootId,256)||value.pinned!==true||!Array.isArray(value.elements)||!value.elements.length||value.elements.length>512||!strings(value.limitations))bad('Нужен закреплённый снимок E5.');
   const ids=new Set();
   for(const e of value.elements){
     if(!keys(e,['id','nodeId','component','label','editable','visible','screen'])||!text(e.id,128)||ids.has(e.id)||!text(e.nodeId,256)||!text(e.component,256)||!text(e.label,3000)||typeof e.editable!=='boolean'||typeof e.visible!=='boolean'||e.screen!==undefined&&!['form','review','signature','result'].includes(e.screen))bad('Повреждён реестр элементов E5.');
     ids.add(e.id);
+  }
+  if(value.views!==undefined){
+    const viewIds=new Set(),entries=new Map(value.elements.map(e=>[e.id,e]));
+    if(!Array.isArray(value.views)||value.views.length>512)bad('Неверные представления экрана E5.');
+    for(const view of value.views){
+      if(!keys(view,['id','screen','contextIds','panelIds'])||!text(view.id,256)||viewIds.has(view.id)||!['form','review','signature','result'].includes(view.screen))bad('Неверное представление экрана E5.');
+      viewIds.add(view.id);
+      for(const field of ['contextIds','panelIds'])if(!Array.isArray(view[field])||view[field].length>512||new Set(view[field]).size!==view[field].length||view[field].some(id=>!entries.has(id)))bad('Неверные ссылки представления E5.');
+      if(view.contextIds.some(id=>view.panelIds.includes(id)||entries.get(id).screen!=='form'||['Button','SMSField','StatusTracker','Title','Tooltip'].includes(entries.get(id).component)))bad('Неверные данные для чтения в представлении E5.');
+      if(view.panelIds.some(id=>(entries.get(id).screen||'form')!==view.screen))bad('Панель не соответствует экрану E5.');
+    }
   }
   return value;
 }
@@ -34,7 +45,7 @@ export function pipelineInput(stage,input){
   if(!validateFormPlan(input.plan,{requirementIds:[...ids],componentNames:names}).valid)bad('План E7 не соответствует требованиям и реестру E5.');
   const registry=new Map(current.elements.map(e=>[e.id,e]));
   if([...input.plan.groups,...input.plan.items].some(e=>!registry.has(e.id)))bad('В снимке E5 отсутствуют элементы плана.');
-  return {data:{snapshot:current,requirements:input.requirements,rules:input.plan.rules,questions:input.plan.questions,limitations:input.plan.limitations,screenAssignments:current.elements.map(e=>({id:e.id,screen:e.screen||'form'}))},context:{snapshotId:current.snapshotId,requirementIds:[...ids],elements:current.elements}};
+  return {data:{snapshot:current,requirements:input.requirements,rules:input.plan.rules,questions:input.plan.questions,limitations:input.plan.limitations,screenAssignments:current.elements.map(e=>({id:e.id,screen:e.screen||'form'}))},context:{snapshotId:current.snapshotId,requirementIds:[...ids],elements:current.elements,views:current.views||[]}};
 }
 export function validateRevision(value,context){
   const errors=[];
@@ -56,8 +67,9 @@ export function validateUserflow(value,context){
     if(!keys(n,['id','title','kind','itemIds','requirementIds'])||!text(n.id,128)||ids.has(n.id)||!text(n.title,1000)||!['form','status'].includes(n.kind)||!Array.isArray(n.itemIds)||!n.itemIds.length||n.itemIds.length>512||new Set(n.itemIds).size!==n.itemIds.length||n.itemIds.some(id=>!elements.has(id))){errors.push('Некорректное состояние E7.');continue;}
     ids.add(n.id);nodes.set(n.id,n);refs(n.requirementIds);
     const screenNames=new Set(n.itemIds.map(id=>elements.get(id)?.screen).filter(Boolean));
-    if(screenNames.size>1)errors.push('В состоянии смешаны разные экраны.');
-    if(n.id===value.entryId&&screenNames.size&&!screenNames.has('form'))errors.push('Вход должен соответствовать экрану form.');
+    const matchingView=(context.views||[]).some(view=>view.panelIds.some(id=>n.itemIds.includes(id))&&n.itemIds.every(id=>view.panelIds.includes(id)||view.contextIds.includes(id)));
+    if(screenNames.size>1&&!matchingView)errors.push('В состоянии смешаны разные экраны без подтверждённого контекста для чтения.');
+    if(n.id===value.entryId&&[...screenNames].some(screen=>screen!=='form'))errors.push('Вход должен соответствовать экрану form.');
     const statuses=n.itemIds.filter(id=>elements.get(id).component==='StatusTracker');
     if(n.kind==='status'&&statuses.length!==1)errors.push('Каждый финальный экран должен содержать один альтернативный StatusTracker.');
     if(n.kind==='form'&&statuses.length)errors.push('Финальный StatusTracker не должен показываться в исходной форме.');
@@ -78,11 +90,11 @@ export function validateUserflow(value,context){
 }
 
 export function userflowDocuments(graph,input){
-  const checked=validateUserflow(graph,{requirementIds:input.requirements.map(r=>r.id),elements:input.snapshot.elements});
+  const checked=validateUserflow(graph,{requirementIds:input.requirements.map(r=>r.id),elements:input.snapshot.elements,views:input.snapshot.views||[]});
   if(!checked.valid)bad(checked.errors.join(' '));
   const line=s=>String(s).replace(/[\r\n]+/g,' ').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/`/g,'&#96;').replace(/\\/g,'&#92;').replace(/\[/g,'&#91;').replace(/\]/g,'&#93;').replace(/\(/g,'&#40;').replace(/\)/g,'&#41;').replace(/\|/g,'&#124;');
   const names=new Map(graph.nodes.map((n,i)=>[n.id,'n'+i]));
   const mermaid=['flowchart TD',...graph.nodes.map(n=>'  '+names.get(n.id)+'["'+line(n.title)+'"]'),...graph.edges.map(e=>'  '+names.get(e.from)+' -->|"'+line(e.event+(e.condition?' · '+e.condition:''))+'"| '+names.get(e.to))].join('\n');
-  const markdown=['# Описание сценария','', 'Снимок: '+line(input.snapshot.snapshotId),'','## Требования',...input.requirements.map(r=>'- '+line(r.id)+': '+line(r.text)),'','## Состояния',...graph.nodes.map(n=>'- '+line(n.id)+' · '+line(n.title)+' · '+line(n.kind)+': '+n.itemIds.map(line).join(', ')),'','## Элементы',...input.snapshot.elements.map(e=>'- '+line(e.id)+' · '+line(e.component)+' · '+line(e.label)+(e.visible?'':' (скрыт)')),'','## Правила',...input.plan.rules.map(r=>'- '+line(r.text)),'','## Переходы',...graph.edges.map(e=>'- '+line(e.from)+' → '+line(e.to)+': '+line(e.event)+(e.condition?' — '+line(e.condition):'')),'','## Открытые вопросы',...[...new Set([...input.plan.questions,...graph.questions])].map(q=>'- '+line(q)),'','## Ограничения',...[...new Set([...input.snapshot.limitations,...input.plan.limitations,...graph.limitations])].map(q=>'- '+line(q)),'','## Userflow','```mermaid',mermaid,'```',''].join('\n');
+  const markdown=['# Описание сценария','', 'Снимок: '+line(input.snapshot.snapshotId),'','## Требования',...input.requirements.map(r=>'- '+line(r.id)+': '+line(r.text)),'','## Состояния',...graph.nodes.map(n=>'- '+line(n.id)+' · '+line(n.title)+' · '+line(n.kind)+': '+n.itemIds.map(line).join(', ')),'','## Элементы',...input.snapshot.elements.map(e=>'- '+line(e.id)+' · '+line(e.component)+' · '+line(e.label)+(e.visible?'':' (скрыт)')),'','## Композиция экранов',...(input.snapshot.views||[]).map(view=>'- '+line(view.screen)+': данные для чтения — '+view.contextIds.map(line).join(', ')+'; панель — '+view.panelIds.map(line).join(', ')),'','## Правила',...input.plan.rules.map(r=>'- '+line(r.text)),'','## Переходы',...graph.edges.map(e=>'- '+line(e.from)+' → '+line(e.to)+': '+line(e.event)+(e.condition?' — '+line(e.condition):'')),'','## Открытые вопросы',...[...new Set([...input.plan.questions,...graph.questions])].map(q=>'- '+line(q)),'','## Ограничения',...[...new Set([...input.snapshot.limitations,...input.plan.limitations,...graph.limitations])].map(q=>'- '+line(q)),'','## Userflow','```mermaid',mermaid,'```',''].join('\n');
   return {markdown,mermaid};
 }

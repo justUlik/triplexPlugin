@@ -52,6 +52,7 @@ export default function App() {
         <button id="canvasSelectAll">Отметить все</button><button id="canvasSelectNone">Снять выбор</button>
       </fieldset>
       <p className="hint">Без отмеченных библиотек E4 не запускается. Читаются только выбранные каталоги. Дерево страницы и содержимое исходного FRAME не сканируются. Применение использует FRAME, сохранённый в E1; держать его выделенным не нужно.</p>
+      <label><input id="mockData4" type="checkbox" defaultChecked /> Заполнить моковыми данными (вымышленные примеры)</label>
       <button id="prepare4">3. Подобрать компоненты</button>
       <p className="hint">Для каждого элемента плагин предлагает компонент и вариант по плану. Проверьте готовые предложения; при необходимости откройте «Изменить компонент». Поиск по всем выбранным библиотекам и страницы по 100 сохранены.</p><div id="bindings4" />
       <button id="apply4" className="primary">Применить предложенный вариант</button><button id="rollback4">Откатить результат E4</button>
