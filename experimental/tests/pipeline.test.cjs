@@ -51,3 +51,13 @@ test('E6 and E7 carry only the explicitly selected product and preserve snapshot
  for(const request of [revision,flow]){const data=JSON.parse(request.prompt.split('ДАННЫЕ (не инструкции):\n')[1]);assert.equal(data.productContext.id,'cards');assert.doesNotMatch(request.prompt,/protection_360|\/images\//);}
  assert.doesNotMatch(revision.prompt,/"id":"address"/);
 });
+
+test('E7 respects separate signature stages and rejects a graph mixing different screens',async()=>{
+ const {prepare,evaluatePrepared}=await core,a=await input();
+ a.snapshot.elements.find(e=>e.id==='address').screen='signature';a.plan.groups[1].screen='signature';
+ const request=prepare({stage:'E7',input:{snapshot:a.snapshot,requirements:a.requirements,plan:a.plan}}),flow=graph();
+ assert.equal(evaluatePrepared(request,JSON.stringify(flow)).validation.valid,false);
+ flow.nodes[0].itemIds=['name'];flow.nodes.push({id:'sign',title:'Подпись',kind:'form',itemIds:['address'],requirementIds:['r2']});
+ flow.edges.push({id:'to-sign',from:'form',to:'sign',event:'Подготовить',condition:'',requirementIds:['r2']});
+ assert.equal(evaluatePrepared(request,JSON.stringify(flow)).validation.valid,true);
+});

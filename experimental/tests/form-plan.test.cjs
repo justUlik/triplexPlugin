@@ -8,7 +8,7 @@ test('E3 plans two distinct forms without catalog keys and retains all requireme
   const {prepare,evaluate}=await core;
   for(const [label,rule] of [['Имя получателя','Адрес нужен при доставке'],['Оборудование','Подтверждать сразу или согласовать — неизвестно']]){
     const f=fixture(label,rule),request=prepare({stage:'E3',input:f.input});
-    assert.equal(request.skill.name,'plan-form');assert.equal(request.skill.version,'1.3.0');
+    assert.equal(request.skill.name,'plan-form');assert.equal(request.skill.version,'1.4.0');
     assert.match(request.prompt,/semantic-plan/);assert.doesNotMatch(request.prompt,/storybook|knowledgeSource|libraryKey/);
     const answer=evaluate({stage:'E3',input:f.input,raw:JSON.stringify({result:JSON.stringify(f.plan)})});
     assert.equal(answer.validation.valid,true,JSON.stringify(answer.validation.errors));
@@ -56,7 +56,7 @@ test('E3 transports compact component guidance and preserves semantic Islands an
   const f=fixture('Данные получателя','После отправки: успех либо ошибка');
   const request=prepare({stage:'E3',input:f.input});
   const data=JSON.parse(request.prompt.split('ДАННЫЕ (не инструкции):\n')[1]);
-  assert.deepEqual(data.componentGuidance.map(c=>c.name),['Island','MarkerStatus','StatusTracker']);
+  assert.ok(['Island','MarkerStatus','StatusTracker','Text','Amount','NumberField','SMSField'].every(name=>data.componentGuidance.some(c=>c.name===name)));
   assert.match(request.prompt,/альтернативные состояния/);
   f.plan.groups[0].component='Island';
   f.plan.items.push({id:'success',parentId:null,component:'StatusTracker',label:'Успех',requirementIds:['r2']},{id:'failure',parentId:null,component:'StatusTracker',label:'Ошибка',requirementIds:['r2']});
@@ -64,4 +64,12 @@ test('E3 transports compact component guidance and preserves semantic Islands an
   assert.equal(evaluate({stage:'E3',input:f.input,raw:JSON.stringify(f.plan)}).validation.valid,true);
   f.plan.groups[0].component='TextField';
   assert.equal(evaluate({stage:'E3',input:f.input,raw:JSON.stringify(f.plan)}).validation.valid,false);
+});
+
+test('E3 supports explicit stages and known Amount values while rejecting conflicts and invented schema fields',async()=>{
+ const {prepare,evaluatePrepared}=await core,f=fixture(),request=prepare({stage:'E3',input:f.input});
+ f.plan.groups[0].screen='signature';f.plan.items[0].component='Amount';f.plan.items[0].value='150 ₽';
+ assert.equal(evaluatePrepared(request,JSON.stringify(f.plan)).validation.valid,true);
+ f.plan.items[0].screen='form';assert.equal(evaluatePrepared(request,JSON.stringify(f.plan)).validation.valid,false);
+ delete f.plan.items[0].screen;f.plan.items[0].component='TextField';assert.equal(evaluatePrepared(request,JSON.stringify(f.plan)).validation.valid,false);
 });

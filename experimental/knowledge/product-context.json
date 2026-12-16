@@ -22,6 +22,7 @@
         }
       ],
       "formObservations": [],
+      "patterns": [],
       "textStandard": {
         "status": "proposed-local-editorial-guidance-not-official-standard",
         "rules": [
@@ -44,6 +45,7 @@
       "terminology": [],
       "scenarios": [],
       "formObservations": [],
+      "patterns": [],
       "textStandard": {
         "status": "proposed-local-editorial-guidance-not-official-standard",
         "rules": [
@@ -72,6 +74,7 @@
         }
       ],
       "formObservations": [],
+      "patterns": [],
       "textStandard": {
         "status": "proposed-local-editorial-guidance-not-official-standard",
         "rules": [
@@ -100,6 +103,7 @@
         }
       ],
       "formObservations": [],
+      "patterns": [],
       "textStandard": {
         "status": "proposed-local-editorial-guidance-not-official-standard",
         "rules": [
@@ -122,6 +126,7 @@
       "terminology": [],
       "scenarios": [],
       "formObservations": [],
+      "patterns": [],
       "textStandard": {
         "status": "proposed-local-editorial-guidance-not-official-standard",
         "rules": [
@@ -154,6 +159,7 @@
         }
       ],
       "formObservations": [],
+      "patterns": [],
       "textStandard": {
         "status": "proposed-local-editorial-guidance-not-official-standard",
         "rules": [
@@ -190,6 +196,27 @@
         {
           "source": "https://digital.sber.ru/help/business/sbbol/digital_ruble/100955",
           "notes": "Слева readonly-данные организации и отдельное согласие со ссылкой, справа панель ожидающей подписи с действием. Промежуточный статус встроен в экран проверки, а не заменяет весь экран результата."
+        }
+      ],
+      "patterns": [
+        {
+          "id": "readonly-context",
+          "roles": [
+            "label",
+            "readonly-value"
+          ],
+          "rule": "Данные уже известного участника показывать как сведения; не превращать каждую строку в редактируемое поле."
+        },
+        {
+          "id": "review-with-signature-panel",
+          "roles": [
+            "readonly-summary",
+            "consent",
+            "document-link",
+            "pending-status",
+            "sign-action"
+          ],
+          "rule": "Промежуточный статус и действие могут находиться рядом с резюме. Не заменять их полноэкранным финальным исходом."
         }
       ],
       "textStandard": {
@@ -235,6 +262,27 @@
           "notes": "Карточки выбора носителя с иллюстрацией; ниже стоимость как readonly-пары. Счёт, способ получения, данные на карте и место получения разделены. Подсказки точечные; адрес и карта относятся к получению."
         }
       ],
+      "patterns": [
+        {
+          "id": "readonly-context",
+          "roles": [
+            "label",
+            "readonly-value"
+          ],
+          "rule": "Данные уже известного участника показывать как сведения; не превращать каждую строку в редактируемое поле."
+        },
+        {
+          "id": "selectable-product-card",
+          "roles": [
+            "illustration",
+            "title",
+            "description",
+            "selection",
+            "quantity-if-relevant"
+          ],
+          "rule": "Иллюстрация и признаки выбора функциональны. Пояснение связано с различиями предложений, а не с обязательным шаблонным Description."
+        }
+      ],
       "textStandard": {
         "status": "proposed-local-editorial-guidance-not-official-standard",
         "rules": [
@@ -274,6 +322,7 @@
         }
       ],
       "formObservations": [],
+      "patterns": [],
       "textStandard": {
         "status": "proposed-local-editorial-guidance-not-official-standard",
         "rules": [
@@ -317,6 +366,21 @@
           "notes": "Повторяемая карточка запроса: тип, радиовыбор состава задолженности, договор, две даты. Пояснение периода под датами, tooltip возле отдельных полей; добавить запрос отдельно. Отмена/создать — в собственном футере."
         }
       ],
+      "patterns": [
+        {
+          "id": "repeatable-request",
+          "roles": [
+            "group-title",
+            "request-type",
+            "scope-choice",
+            "contract",
+            "period",
+            "add-request",
+            "remove-request"
+          ],
+          "rule": "Общие действия формы вынести из повторяемой карточки; пояснение периода относится к паре дат."
+        }
+      ],
       "textStandard": {
         "status": "proposed-local-editorial-guidance-not-official-standard",
         "rules": [
@@ -356,6 +420,19 @@
           "notes": "Пошаговая навигация; карточки оборудования с иллюстрацией, характеристиками и выбранным состоянием. Количество связано с выбранной карточкой. Ниже параметры тарифа и счёта, навигация назад/далее вынесена в футер."
         }
       ],
+      "patterns": [
+        {
+          "id": "selectable-product-card",
+          "roles": [
+            "illustration",
+            "title",
+            "description",
+            "selection",
+            "quantity-if-relevant"
+          ],
+          "rule": "Иллюстрация и признаки выбора функциональны. Пояснение связано с различиями предложений, а не с обязательным шаблонным Description."
+        }
+      ],
       "textStandard": {
         "status": "proposed-local-editorial-guidance-not-official-standard",
         "rules": [
@@ -391,6 +468,7 @@
         }
       ],
       "formObservations": [],
+      "patterns": [],
       "textStandard": {
         "status": "proposed-local-editorial-guidance-not-official-standard",
         "rules": [
@@ -413,6 +491,7 @@
       "terminology": [],
       "scenarios": [],
       "formObservations": [],
+      "patterns": [],
       "textStandard": {
         "status": "proposed-local-editorial-guidance-not-official-standard",
         "rules": [
@@ -445,6 +524,7 @@
         }
       ],
       "formObservations": [],
+      "patterns": [],
       "textStandard": {
         "status": "proposed-local-editorial-guidance-not-official-standard",
         "rules": [
@@ -467,6 +547,7 @@
       "terminology": [],
       "scenarios": [],
       "formObservations": [],
+      "patterns": [],
       "textStandard": {
         "status": "proposed-local-editorial-guidance-not-official-standard",
         "rules": [
@@ -489,6 +570,7 @@
       "terminology": [],
       "scenarios": [],
       "formObservations": [],
+      "patterns": [],
       "textStandard": {
         "status": "proposed-local-editorial-guidance-not-official-standard",
         "rules": [
@@ -511,6 +593,7 @@
       "terminology": [],
       "scenarios": [],
       "formObservations": [],
+      "patterns": [],
       "textStandard": {
         "status": "proposed-local-editorial-guidance-not-official-standard",
         "rules": [
@@ -544,6 +627,7 @@
         }
       ],
       "formObservations": [],
+      "patterns": [],
       "textStandard": {
         "status": "proposed-local-editorial-guidance-not-official-standard",
         "rules": [
@@ -578,6 +662,7 @@
         }
       ],
       "formObservations": [],
+      "patterns": [],
       "textStandard": {
         "status": "proposed-local-editorial-guidance-not-official-standard",
         "rules": [
@@ -606,6 +691,7 @@
         }
       ],
       "formObservations": [],
+      "patterns": [],
       "textStandard": {
         "status": "proposed-local-editorial-guidance-not-official-standard",
         "rules": [
@@ -628,6 +714,7 @@
       "terminology": [],
       "scenarios": [],
       "formObservations": [],
+      "patterns": [],
       "textStandard": {
         "status": "proposed-local-editorial-guidance-not-official-standard",
         "rules": [
@@ -650,6 +737,7 @@
       "terminology": [],
       "scenarios": [],
       "formObservations": [],
+      "patterns": [],
       "textStandard": {
         "status": "proposed-local-editorial-guidance-not-official-standard",
         "rules": [
@@ -672,6 +760,7 @@
       "terminology": [],
       "scenarios": [],
       "formObservations": [],
+      "patterns": [],
       "textStandard": {
         "status": "proposed-local-editorial-guidance-not-official-standard",
         "rules": [
@@ -711,6 +800,21 @@
           "notes": "Отдельные смысловые карточки. Выбор банка, счёт, раскрытие реквизитов и необязательный контакт. В условиях — сумма с валютой, радиовыбор НДС, дата. Это только видимая часть длинной формы; верхние поля не реконструированы."
         }
       ],
+      "patterns": [
+        {
+          "id": "conditional-counterparty-details",
+          "roles": [
+            "bank-choice",
+            "account",
+            "expand-details",
+            "contact-optional",
+            "amount",
+            "vat-choice",
+            "date"
+          ],
+          "rule": "Скрываемая детализация реквизитов и необязательный контакт не являются пустым декоративным описанием."
+        }
+      ],
       "textStandard": {
         "status": "proposed-local-editorial-guidance-not-official-standard",
         "rules": [
@@ -748,6 +852,18 @@
           "notes": "Отдельный экран СберБизнес ID: заголовок согласия, пояснение о создании аккаунта, перечень передаваемых данных, срок согласия, ссылка на полные условия и одна кнопка согласия. Маскированные значения не сохранены. Это внешний этап подключения, не поля услуги."
         }
       ],
+      "patterns": [
+        {
+          "id": "external-service-consent",
+          "roles": [
+            "consent-title",
+            "data-scope",
+            "terms-link",
+            "consent-action"
+          ],
+          "rule": "Внешний этап согласия отделять от формы настройки услуги. Ссылка на условия и действие имеют смысловое содержание."
+        }
+      ],
       "textStandard": {
         "status": "proposed-local-editorial-guidance-not-official-standard",
         "rules": [
@@ -776,6 +892,7 @@
         }
       ],
       "formObservations": [],
+      "patterns": [],
       "textStandard": {
         "status": "proposed-local-editorial-guidance-not-official-standard",
         "rules": [
@@ -804,6 +921,7 @@
         }
       ],
       "formObservations": [],
+      "patterns": [],
       "textStandard": {
         "status": "proposed-local-editorial-guidance-not-official-standard",
         "rules": [
@@ -837,6 +955,7 @@
         }
       ],
       "formObservations": [],
+      "patterns": [],
       "textStandard": {
         "status": "proposed-local-editorial-guidance-not-official-standard",
         "rules": [
@@ -865,6 +984,7 @@
         }
       ],
       "formObservations": [],
+      "patterns": [],
       "textStandard": {
         "status": "proposed-local-editorial-guidance-not-official-standard",
         "rules": [
@@ -899,6 +1019,7 @@
         }
       ],
       "formObservations": [],
+      "patterns": [],
       "textStandard": {
         "status": "proposed-local-editorial-guidance-not-official-standard",
         "rules": [
@@ -927,6 +1048,7 @@
         }
       ],
       "formObservations": [],
+      "patterns": [],
       "textStandard": {
         "status": "proposed-local-editorial-guidance-not-official-standard",
         "rules": [
@@ -955,6 +1077,7 @@
         }
       ],
       "formObservations": [],
+      "patterns": [],
       "textStandard": {
         "status": "proposed-local-editorial-guidance-not-official-standard",
         "rules": [
@@ -983,6 +1106,7 @@
         }
       ],
       "formObservations": [],
+      "patterns": [],
       "textStandard": {
         "status": "proposed-local-editorial-guidance-not-official-standard",
         "rules": [
@@ -1005,6 +1129,7 @@
       "terminology": [],
       "scenarios": [],
       "formObservations": [],
+      "patterns": [],
       "textStandard": {
         "status": "proposed-local-editorial-guidance-not-official-standard",
         "rules": [
@@ -1027,6 +1152,7 @@
       "terminology": [],
       "scenarios": [],
       "formObservations": [],
+      "patterns": [],
       "textStandard": {
         "status": "proposed-local-editorial-guidance-not-official-standard",
         "rules": [
@@ -1049,6 +1175,7 @@
       "terminology": [],
       "scenarios": [],
       "formObservations": [],
+      "patterns": [],
       "textStandard": {
         "status": "proposed-local-editorial-guidance-not-official-standard",
         "rules": [
@@ -1086,6 +1213,19 @@
           "notes": "Боковая панель истории над детальной формой: вертикальная цепочка с иконками состояния, ролью участника, плановым и фактическим временем. Закрытие панели отдельно. Маршрут индивидуален; имена участников и значения не перенесены."
         }
       ],
+      "patterns": [
+        {
+          "id": "approval-history-panel",
+          "roles": [
+            "participant-role",
+            "state-icon",
+            "planned-time",
+            "actual-time",
+            "close-panel"
+          ],
+          "rule": "История согласования является отдельной панелью. Состав и порядок участников определяются конкретным реестром."
+        }
+      ],
       "textStandard": {
         "status": "proposed-local-editorial-guidance-not-official-standard",
         "rules": [
@@ -1108,6 +1248,7 @@
       "terminology": [],
       "scenarios": [],
       "formObservations": [],
+      "patterns": [],
       "textStandard": {
         "status": "proposed-local-editorial-guidance-not-official-standard",
         "rules": [
@@ -1133,7 +1274,12 @@
         "Кошелёк",
         "Актив",
         "Количество",
-        "Подпись"
+        "Подпись",
+        "Количество активов",
+        "Создать",
+        "Подписать СМС-кодом",
+        "Заявление отправлено",
+        "Заявление исполнено"
       ],
       "scenarios": [
         {
@@ -1145,9 +1291,30 @@
           "source": "https://www.sberbank.ru/help/business/cfa/assets/100744",
           "notes": "Вход в кошелёк условный. Проверка и подпись предшествуют обработке. Не смешивать предъявление к исполнению с приобретением при выпуске.",
           "coverage": "text-reviewed"
+        },
+        {
+          "source": "https://www.sberbank.ru/help/business/cfa/release/101184",
+          "notes": "Сценарий в СберБизнесе: выбор выпуска, количество и кошелёк, проверка и создание заявления; затем подпись СМС-кодом. Отправлено и исполнено — разные состояния. Не смешивать с вводом взноса на платформе «Цифровые активы». Текст инструкции доступен в поисковом индексе; скриншоты этой статьи не получены из-за ошибки доступа.",
+          "coverage": "text-reviewed"
         }
       ],
       "formObservations": [],
+      "patterns": [
+        {
+          "id": "investment-application-stages",
+          "roles": [
+            "readonly-issue-parameters",
+            "quantity-input",
+            "calculated-amount",
+            "wallet-selection",
+            "create-application",
+            "sms-signature-stage",
+            "sent-result",
+            "executed-result"
+          ],
+          "rule": "Для сценария СберБизнеса сначала количество и кошелёк, затем создание и отдельная подпись. Готовые параметры выпуска не становятся редактируемыми без требования. Отправка отличается от исполнения. Расчётную сумму нельзя брать из демонстрационного компонента; состав полей и исходов ограничивается задачей."
+        }
+      ],
       "textStandard": {
         "status": "proposed-local-editorial-guidance-not-official-standard",
         "rules": [

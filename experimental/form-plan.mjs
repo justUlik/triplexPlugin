@@ -19,7 +19,7 @@ export function formInput(input){
   if(!Array.isArray(input.questions)||input.questions.length>256||input.questions.some(q=>!text(q)))bad('Неверные вопросы E2.');
   const knowledge=JSON.parse(readFileSync(new URL('./knowledge/triplex-components.json',import.meta.url),'utf8'));
   const componentNames=knowledge.components.map(c=>c.name);
-  const componentGuidance=knowledge.components.filter(c=>['Island','StatusTracker','MarkerStatus'].includes(c.name)).map(({name,use,avoid})=>({name,use,avoid}));
+  const componentGuidance=knowledge.components.filter(c=>['Island','StatusTracker','MarkerStatus','Text','Title','Amount','TextField','NumberField','AmountField','SelectField','SMSField','Button','Checkbox'].includes(c.name)).map(({name,use,avoid})=>({name,use,avoid}));
   const data={...input,mode:'semantic-plan',componentNames,componentGuidance,libraryBound:false};
   const context=Object.freeze({requirementIds:Object.freeze([...ids]),componentNames:Object.freeze(componentNames)});
   return {data,context};
@@ -37,20 +37,22 @@ export function validateFormPlan(value,context){
   const base=(entry,keys)=>{
     if(!knownKeys(entry,keys)||!text(entry.id,128)||ids.has(entry.id)){errors.push('Некорректный или повторный ID/поля элемента.');return false;}
     ids.add(entry.id);
+    if(entry.screen!==undefined&&!['form','review','signature'].includes(entry.screen))errors.push('Неизвестный экран '+entry.id+'.');
     if(!Array.isArray(entry.requirementIds)||!entry.requirementIds.length||new Set(entry.requirementIds).size!==entry.requirementIds.length||entry.requirementIds.some(id=>!requirements.has(id)))errors.push('Неверные ссылки на требования у '+entry.id+'.');
     else for(const id of entry.requirementIds)covered.add(id);
     return true;
   };
   for(const g of value.groups){
-    if(!base(g,['id','title','parentId','component','requirementIds']))continue;
+    if(!base(g,['id','title','parentId','component','screen','requirementIds']))continue;
     if(!text(g.title,3000)||!(g.parentId===null||text(g.parentId,128)))errors.push('Неверная группа '+g.id+'.');
     if(g.component!==undefined&&g.component!=='Island')errors.push('Контейнер смысловой группы должен быть Island: '+g.id+'.');
     groups.set(g.id,g.parentId);
   }
   for(const i of value.items){
-    if(!base(i,['id','parentId','component','label','description','required','options','requirementIds']))continue;
+    if(!base(i,['id','parentId','component','label','description','required','options','value','screen','requirementIds']))continue;
     if(!text(i.label,3000)||!components.has(i.component)||!(i.parentId===null||text(i.parentId,128)))errors.push('Неверный компонент/подпись/родитель '+i.id+'.');
     if(i.description!==undefined&&(typeof i.description!=='string'||i.description.length>6000))errors.push('Неверное пояснение '+i.id+'.');
+    if(i.value!==undefined&&(!text(i.value,3000)||i.component!=='Amount'))errors.push('value поддержан только для подтверждённой суммы Amount.');
     if(i.required!==undefined&&typeof i.required!=='boolean')errors.push('required должен быть boolean.');
     if(i.options!==undefined&&(!Array.isArray(i.options)||i.options.length>256||i.options.some(o=>!knownKeys(o,['value','label'])||!text(o.value,500)||!text(o.label,1000))||new Set(i.options.map(o=>o?.value)).size!==i.options.length))errors.push('Неверные варианты выбора '+i.id+'.');
     items.add(i.id);
@@ -60,6 +62,9 @@ export function validateFormPlan(value,context){
     while(next!==null){if(!groups.has(next)||seen.has(next)){errors.push('Отсутствующий родитель или цикл групп.');break;}seen.add(next);next=groups.get(next);}
   }
   for(const i of value.items)if(i&&i.parentId!==null&&!groups.has(i.parentId))errors.push('Родитель поля не найден.');
+  const groupRecords=new Map(value.groups.filter(object).map(g=>[g.id,g]));
+  function screenOf(e,seen=new Set()){if(!e||seen.has(e.id))return 'form';seen.add(e.id);const parent=groupRecords.get(e.parentId),inherited=parent?screenOf(parent,seen):'form';if(parent&&e.screen&&e.screen!==inherited)errors.push('Вложенный элемент меняет экран: '+e.id+'.');return e.screen||inherited;}
+  [...value.groups,...value.items].forEach(e=>screenOf(e));
   for(const r of value.rules){
     if(!base(r,['id','kind','text','targets','requirementIds']))continue;
     if(!text(r.text)||!['visibility','validation','outcome','other'].includes(r.kind)||!Array.isArray(r.targets)||new Set(r.targets).size!==r.targets.length||r.targets.some(id=>!items.has(id)&&!groups.has(id)))errors.push('Неверное правило '+r.id+'.');

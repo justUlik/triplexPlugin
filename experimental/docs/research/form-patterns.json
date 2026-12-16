@@ -127,6 +127,26 @@
       "evidence": [
         "https://digital.sber.ru/images/30016/1795096238611.webp"
       ]
+    },
+    {
+      "id": "investment-application-stages",
+      "products": [
+        "cfa"
+      ],
+      "roles": [
+        "readonly-issue-parameters",
+        "quantity-input",
+        "calculated-amount",
+        "wallet-selection",
+        "create-application",
+        "sms-signature-stage",
+        "sent-result",
+        "executed-result"
+      ],
+      "rule": "Для сценария СберБизнеса сначала количество и кошелёк, затем создание и отдельная подпись. Готовые параметры выпуска не становятся редактируемыми без требования. Отправка отличается от исполнения. Расчётную сумму нельзя брать из демонстрационного компонента; состав полей и исходов ограничивается задачей.",
+      "evidence": [
+        "https://www.sberbank.ru/help/business/cfa/release/101184"
+      ]
     }
   ],
   "proposedVisibilityPolicy": [

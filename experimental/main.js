@@ -1286,16 +1286,21 @@ function labValidateCanvasPlan(plan){
   for(const k of ['questions','limitations'])if(!Array.isArray(plan[k])||plan[k].length>256||plan[k].some(v=>!txt(v,12000)))throw new Error('Некорректные вопросы/ограничения E3.');
   if(!plan.items.length)throw new Error('План E3 пуст.');
   const ids=new Set(),parents=new Map(),types=new Set(labTriplexKnowledge.components.map(c=>c.name));
-  for(const [list,ks] of [[plan.groups,['id','parentId','title','component','requirementIds']],[plan.items,['id','parentId','label','component','description','required','options','requirementIds']]])for(const e of list){
+  for(const [list,ks] of [[plan.groups,['id','parentId','title','component','screen','requirementIds']],[plan.items,['id','parentId','label','component','description','required','options','value','screen','requirementIds']]])for(const e of list){
     if(!allowed(e,ks)||!txt(e.id,128)||ids.has(e.id)||!(e.parentId===null||txt(e.parentId,128))||!Array.isArray(e.requirementIds)||!e.requirementIds.length||e.requirementIds.some(id=>!txt(id,128)))throw new Error('Неверные ID/ссылки/поля E3.');
+    if(e.screen!==undefined&&!['form','review','signature'].includes(e.screen))throw new Error('Неизвестный экран E3.');
     ids.add(e.id);
   }
   for(const g of plan.groups){if(!txt(g.title)||g.component!==undefined&&g.component!=='Island')throw new Error('Неверная группа E3.');parents.set(g.id,g.parentId);}
   for(const [id,parent] of parents){const seen=new Set([id]);let next=parent;while(next!==null){if(!parents.has(next)||seen.has(next))throw new Error('Цикл или отсутствующий родитель E3.');seen.add(next);next=parents.get(next);}}
   for(const i of plan.items){
     if(!txt(i.label)||!types.has(i.component)||i.parentId!==null&&!parents.has(i.parentId)||i.description!==undefined&&!txt(i.description,6000)||i.required!==undefined&&typeof i.required!=='boolean')throw new Error('Неверный элемент E3.');
+    if(i.value!==undefined&&(!txt(i.value,3000)||i.component!=='Amount'))throw new Error('value поддержан только для суммы Amount.');
     if(i.options!==undefined&&(!Array.isArray(i.options)||i.options.length>256||i.options.some(o=>!allowed(o,['value','label'])||!txt(o.value,500)||!txt(o.label,1000))))throw new Error('Неверные варианты E3.');
   }
+  const groupRecords=new Map(plan.groups.map(g=>[g.id,g]));
+  function screenOf(e){const parent=groupRecords.get(e.parentId),inherited=parent?screenOf(parent):'form';if(parent&&e.screen&&e.screen!==inherited)throw new Error('Вложенный элемент меняет экран E3.');return e.screen||inherited;}
+  [...plan.groups,...plan.items].forEach(screenOf);
   for(const r of plan.rules){
     if(!allowed(r,['id','kind','text','targets','requirementIds'])||!txt(r.id,128)||ids.has(r.id)||!txt(r.text,12000)||!['visibility','validation','outcome','other'].includes(r.kind)||!Array.isArray(r.targets)||r.targets.some(id=>!ids.has(id))||!Array.isArray(r.requirementIds)||!r.requirementIds.length)throw new Error('Неверное правило E3.');
     ids.add(r.id);
@@ -1390,6 +1395,7 @@ function labRecommendBinding(entry,plan,candidates){
   const ruleStates=[...new Set(rules.map(r=>labBindingStatus(r.text)).filter(Boolean))];
   const intent=type==='StatusTracker'?(labBindingStatus(entry.label)||labBindingStatus(entry.description)||(ruleStates.length===1?ruleStates[0]:null)):null;
   const wantsReadonly=/(?:read only|readonly|только (?:для )?чтени|нередактируем)/.test(labBindingWords(entry.description));
+  const destructive=type==='Button'&&/(?:удал|отозв|аннулир|delete|destroy|revoke)/.test(labBindingWords(entry.label));
   const secondary=type==='Button'&&/(?:отмен|назад|cancel|back)/.test(labBindingWords(entry.label));
   const primary=type==='Button'&&!secondary&&/(?:отправ|продолж|подпис|сохран|инвест|submit|continue|save)/.test(labBindingWords(entry.label));
   const ranked=[];
@@ -1397,9 +1403,12 @@ function labRecommendBinding(entry,plan,candidates){
     if((c.knowledgeName||c.bindingType)!==type)continue;
     const words=labBindingVariantWords(c.path||c.label),candidateState=type==='StatusTracker'?labBindingStatus(words):null;
     let score=1000;const notes=[];
+    if(type==='Button'&&!destructive&&/(?:danger|destructive|negative|critical|критич|опасн|красн|удален)/.test(words))continue;
+    if(/(?:illustration only|icon only|только иллюстрация|только иконка)/.test(words)&&type==='StatusTracker')continue;
     if(/(?:default|normal|enabled|\brest\b|\bidle\b|по умолчанию|обычн|базов)/.test(words)){score+=100;notes.push('обычное состояние');}
     if(/(?:disabled|недоступ|неактив|отключен)/.test(words))score-=800;
     if(/(?:hover|focus|pressed|наведен|нажат|фокус)/.test(words))score-=600;
+    if(/(?:inverse|inverted|on dark|dark background|инверс)/.test(words))score-=600;
     if(type==='StatusTracker'){
       if(intent&&candidateState===intent){score+=450;notes.push('статус соответствует плану');}
       else if(intent&&candidateState){
@@ -1440,25 +1449,40 @@ async function labFillComponent(api, instance, item) {
     seen.add(n.id);nodes.push(n);for(const child of n.children||[])visit(child,depth+1);
   }
   visit(instance,0);
-  const normalize=s=>String(s||'').trim().toLowerCase().replace(/[_-]+/g,' ').replace(/\s+/g,' ');
-  const aliases={label:['label','field label','подпись'],title:['title','title text','heading','заголовок'],button:['button text','button label','текст кнопки'],description:['description','helper text','описание'],value:['typed value'],link:['link text'],message:['contextual message','context message'],tooltip:['tooltip','help tooltip']};
+  const normalize=s=>String(s||'').trim().toLowerCase().replace(/([a-z])([A-Z])/g,'$1 $2').replace(/[_-]+/g,' ').replace(/\s+/g,' ');
+  const aliases={label:['label','field label','подпись'],title:['title','title text','heading','заголовок','an informative title that captures the main idea of this section or feature'],button:['button text','button label','текст кнопки'],description:['description','helper text','описание'],value:['typed value','value','amount','сумма','значение'],link:['link text'],message:['contextual message','context message','alert context','alertcontext'],tooltip:['tooltip','help tooltip','help icon','hint icon','tooltip icon']};
   const texts=nodes.filter(n=>n.type==='TEXT');
   const matches=role=>texts.filter(n=>aliases[role].includes(normalize(n.name))||aliases[role].includes(normalize(n.characters)));
-  const primaryRoles=item.component==='Button'?['button','label']:item.component==='StatusTracker'?['title','label']:['label','title'];
+  const typography=['Text','Title','Caption','CodeText'].includes(item.component);
+  const primaryRoles=item.component==='Amount'?[]:item.component==='Button'?['button','label']:item.component==='StatusTracker'?['title','label']:['label','title'];
   let primary=null;
   for(const role of primaryRoles){const found=matches(role);if(found.length){if(found.length===1)primary=found[0];break;}}
+  if(!primary&&typography&&texts.length===1)primary=texts[0];
   const descriptions=matches('description'),description=descriptions.length===1?descriptions[0]:null;
   async function write(n,value){
     const fonts=typeof n.getRangeAllFontNames==='function'&&n.characters.length?n.getRangeAllFontNames(0,n.characters.length):[n.fontName];
     for(const font of fonts){if(!font||typeof font.family!=='string')throw new Error('Не удалось определить шрифт внутреннего текста E4.');await api.loadFontAsync(font);}
     n.characters=value;n.visible=true;
   }
-  if(primary)await write(primary,item.label);
+  if(primary){await write(primary,item.label);if(typography||item.component==='StatusTracker'){primary.fontSize=item.component==='Text'||item.component==='CodeText'?16:24;primary.fills=[{type:'SOLID',color:{r:0.12,g:0.14,b:0.16}}];}}
   if(description&&item.description)await write(description,item.description);
+  const amountTexts=item.component==='Amount'?texts.filter(n=>matches('value').includes(n)||/\d/.test(n.characters)&&/^[\d\s.,₽$€ррубRUB—–-]+$/i.test(n.characters)):[];
+  if(amountTexts.length===1){await write(amountTexts[0],item.value||'—');amountTexts[0].fontSize=24;amountTexts[0].fills=[{type:'SOLID',color:{r:0.12,g:0.14,b:0.16}}];}
+  const placeholderTexts=texts.filter(n=>['type code','placeholder','введите код'].includes(normalize(n.characters))||normalize(n.name)==='placeholder');
+  if(item.component==='SMSField'&&placeholderTexts.length===1)await write(placeholderTexts[0],'Введите код');
+
+  if(typography&&primary){
+    const keep=new Set([instance]);
+    for(const slot of [primary,description&&item.description?description:null].filter(Boolean)){
+      let current=slot;while(current&&current!==instance){keep.add(current);current=current.parent;}
+    }
+    for(const n of nodes)if(!keep.has(n))n.visible=false;
+  }
+  if(item.component==='SelectField'){const values=matches('value');if(values.length===1&&['value','typed value'].includes(normalize(values[0].characters)))await write(values[0],'Выберите');}
   // Hide only explicitly identified optional slots or exact demo text. Never blanket-hide icons.
-  const demo=/^(?:label|typed value|description|(?:\(\d+\) )?description\.?|link text|button text|this message provides (?:additional )?context or highlights important information to note\.)$/i;
+  const demo=/^(?:label|value|typed value|tab name|type code|an explanatory[^\n]*|description|(?:\(\d+\) )?description\.?|link text|button text|this message provides (?:additional )?context or highlights important information to note\.)$/i;
   for(const n of texts){
-    if(n===primary||n===description&&item.description)continue;
+    if(n===primary||n===description&&item.description||amountTexts.includes(n)||item.component==='SMSField'&&placeholderTexts.includes(n))continue;
     if(demo.test(String(n.characters||'').trim().replace(/\s+/g,' ')))n.visible=false;
   }
   for(const role of ['description','link','message','tooltip','button']){
@@ -1470,13 +1494,13 @@ async function labFillComponent(api, instance, item) {
       const descendants=[];function collect(x){for(const c of x.children||[]){descendants.push(c);collect(c);}}collect(n);
       const visibleText=descendants.some(c=>c.type==='TEXT'&&c.visible!==false&&String(c.characters||'').trim());
       const hiddenDemo=descendants.some(c=>c.type==='TEXT'&&c.visible===false&&demo.test(String(c.characters||'').trim().replace(/\s+/g,' ')));
-      if(!visibleText&&(hiddenDemo||role!=='button'&&!descendants.some(c=>c.type==='INSTANCE')))n.visible=false;
+      if(!visibleText&&(hiddenDemo||role==='tooltip'||role!=='button'&&!descendants.some(c=>c.type==='INSTANCE')))n.visible=false;
     }
   }
-  return {label:primary,description:description&&item.description?description:null,warnings:[...(!primary?['Внутренняя подпись не определена однозначно; использован внешний текст.']:[]),...(item.description&&!description?['Внутреннее пояснение не определено однозначно; использован внешний текст.']:[])]};
+  return {label:primary,value:amountTexts.length===1?amountTexts[0]:null,description:description&&item.description?description:null,warnings:[...(!primary&&item.component!=='Amount'?['Внутренняя подпись не определена однозначно; использован внешний текст.']:[]),...(item.description&&!description?['Внутреннее пояснение не определено однозначно; использован внешний текст.']:[])]};
 }
 
-const labCanvasProtocol='e4-component-content-v8';
+const labCanvasProtocol='e4-form-layout-v9';
 function labCanvasReference(node){
   // E4 uses the FRAME as a position/size reference, never as a tree to inspect.
   return JSON.stringify({id:node.id,type:node.type,name:node.name,parentId:node.parent?.id,removed:node.removed,locked:node.locked,x:node.x,y:node.y,width:node.width,height:node.height,absoluteTransform:node.absoluteTransform});
@@ -1510,7 +1534,7 @@ function labCreateCanvasRuntime(api){
   function snapshotCurrent(id,pinned=true){if(typeof id!=='string'||!id.trim())throw new Error('Нужен ID актуального снимка E5.');return activeCurrent(id,pinned);}
   function registry(a){
     const inside=node=>{let current=node;for(let depth=0;current&&depth<=100;depth++,current=current.parent)if(current.id===a.root.id)return true;return false;};
-    return a.entries.map(e=>{const n=find(e.nodeId),label=find(e.labelId);if(!n||n.removed||!label||label.removed||!inside(n)||!inside(label))throw new Error('Один из управляемых элементов удалён. Повторите E4.');return {id:e.id,nodeId:n.id,component:e.component,label:label.characters,editable:label.type==='TEXT',visible:n.visible!==false};});
+    return a.entries.map(e=>{const n=find(e.nodeId),label=find(e.labelId);if(!n||n.removed||!label||label.removed||!inside(n)||!inside(label))throw new Error('Один из управляемых элементов удалён. Повторите E4.');return {id:e.id,nodeId:n.id,component:e.component,label:label.characters,editable:label.type==='TEXT',visible:n.visible!==false||label.parent?.id===n.parent?.id&&label.visible!==false,screen:e.screen||'form'};});
   }
   function audit(){
     const a=activeCurrent();
@@ -1608,41 +1632,75 @@ function labCreateCanvasRuntime(api){
       const frame=sourceCurrent(d),referenceStamp=labCanvasReference(frame),width=Math.max(360,frame.width||800);
       root.x=(frame.absoluteTransform?.[0]?.[2]??frame.x??0)+(frame.width||800)+64;root.y=frame.absoluteTransform?.[1]?.[2]??frame.y??0;
       api.currentPage.appendChild(root);
-      const entries=[],groups=new Map(),cursors=new Map(),warnings=[];
-      function makeFrame(parent,name,x=0){const n=own(api.createFrame());n.name=name;n.fills=[];n.clipsContent=false;parent.appendChild(n);n.x=x;n.y=0;n.resize(width,Math.max(120,frame.height||708));cursors.set(n.id,24);return n;}
-      function makeText(parent,value,y){const n=own(api.createText());n.fontName=font;n.fontSize=14;n.characters=value;parent.appendChild(n);n.x=24;n.y=y;n.resize(Math.max(100,parent.width-48),Math.max(24,n.height||24));n.textAutoResize='HEIGHT';return n;}
-      const form=makeFrame(root,'Исходная форма');
+      const entries=[],groups=new Map(),cursors=new Map(),layoutRanks=new Map(),warnings=[];
+      function makeFrame(parent,name,x=0){const n=own(api.createFrame());n.name=name;n.fills=[];n.clipsContent=false;n.layoutMode='NONE';parent.appendChild(n);n.x=x;n.y=0;n.resize(width,120);cursors.set(n.id,24);return n;}
+      function makeText(parent,value,y,size=16){const n=own(api.createText());n.fontName=font;n.fontSize=size;n.characters=value;n.fills=[{type:'SOLID',color:{r:0.12,g:0.14,b:0.16}}];parent.appendChild(n);n.x=24;n.y=y;n.resize(Math.max(100,parent.width-48),Math.max(24,n.height||24));n.textAutoResize='HEIGHT';return n;}
+      const form=makeFrame(root,'Исходная форма'),screens=new Map([['form',form]]);
+      let screenIndex=0;
+      function screenFor(name){if(!screens.has(name))screens.set(name,makeFrame(root,name==='review'?'Проверка данных':'Подпись',++screenIndex*(width+64)));return screens.get(name);}
+      function screenOf(e){return e.screen||(e.parentId===null?'form':screenOf(d.plan.groups.find(g=>g.id===e.parentId)));}
+
       function cursor(n){return cursors.get(n.id)||24;}
       function finish(n,y){cursors.set(n.id,y);if(n.height<y+24)n.resize(n.width,y+24);}
       function group(g){
         if(groups.has(g.id))return groups.get(g.id);
-        const parent=g.parentId===null?form:group(d.plan.groups.find(p=>p.id===g.parentId));
+        const parent=g.parentId===null?screenFor(screenOf(g)):group(d.plan.groups.find(p=>p.id===g.parentId));
         let n;
         if(g.component){const instance=own(components.get(g.id).createInstance());n=own(instance.detachInstance());for(const child of [...n.children])child.remove();}
         else n=own(api.createFrame());
+        n.layoutMode='NONE';n.primaryAxisSizingMode='FIXED';n.counterAxisSizingMode='FIXED';n.paddingTop=24;n.paddingBottom=24;n.paddingLeft=24;n.paddingRight=24;n.itemSpacing=16;
         parent.appendChild(n);n.name=g.title;n.x=24;n.y=cursor(parent);n.clipsContent=false;n.resize(Math.max(200,parent.width-48),80);cursors.set(n.id,24);groups.set(g.id,n);
-        const title=makeText(n,g.title,24);entries.push({id:g.id,nodeId:n.id,labelId:title.id,component:g.component||'Group'});finish(n,24+title.height+16);finish(parent,n.y+n.height+24);return n;
+        const title=makeText(n,g.title,24,20);entries.push({id:g.id,nodeId:n.id,labelId:title.id,component:g.component||'Group',screen:screenOf(g)});finish(n,24+title.height+16);finish(parent,n.y+n.height+24);return n;
       }
       d.plan.groups.forEach(group);
-      let statusIndex=0;
       for(const item of d.plan.items){
         const isStatus=item.component==='StatusTracker';
-        const parent=isStatus?makeFrame(root,'Результат · '+item.label,(++statusIndex)*(width+64)):item.parentId===null?form:groups.get(item.parentId);
+        const parent=isStatus?makeFrame(root,'Результат · '+item.label,(++screenIndex)*(width+64)):item.parentId===null?screenFor(screenOf(item)):groups.get(item.parentId);
         const instance=own(components.get(item.id).createInstance());parent.appendChild(instance);instance.name=item.component+' · '+item.label;
         const content=await labFillComponent(api,instance,item);sourceCurrent(d);
         for(const warning of content.warnings)warnings.push(item.label+': '+warning);
         const label=content.label||makeText(parent,item.label,cursor(parent));
+        if(!content.label&&!isStatus)parent.appendChild(instance);
+        const rank=item.component==='Title'?-1:item.component==='Button'?1:0;
+        if(item.parentId===null){layoutRanks.set(label.id,rank);layoutRanks.set(instance.id,rank);}
         instance.x=24;instance.y=content.label?cursor(parent):label.y+label.height+8;
-        entries.push({id:item.id,nodeId:instance.id,labelId:label.id,component:item.component});
-        let next=instance.y+instance.height+16;
-        if(item.description&&!content.description){const note=makeText(parent,item.description,next);next=note.y+note.height+16;}
+        const available=Math.max(100,parent.width-48);
+        if(!['Button','Checkbox','Radio','Amount','StatusTracker'].includes(item.component)){
+          if(instance.layoutMode==='HORIZONTAL')instance.primaryAxisSizingMode='FIXED';
+          if(instance.layoutMode==='VERTICAL')instance.counterAxisSizingMode='FIXED';
+          instance.resize(available,instance.height);
+        }else if(instance.width>available)instance.resize(available,instance.height);
+        if(!content.label&&!content.value&&['Text','Title','Caption','CodeText','Amount'].includes(item.component)&&instance.children?.length){
+          // Unknown populated templates must not leak arbitrary demo content into the result.
+          instance.visible=false;
+          warnings.push(item.label+': шаблон скрыт, так как его текстовые слоты не распознаны. Нужен контракт этого компонента.');
+        }
+        if(isStatus){
+          const panelWidth=Math.min(560,available,instance.width);instance.resize(panelWidth,instance.height);instance.x=(parent.width-panelWidth)/2;
+          if(!content.label){instance.y=24;label.fontSize=24;label.x=instance.x;label.y=instance.y+instance.height+24;label.resize(panelWidth,label.height);label.textAlignHorizontal='CENTER';}
+        }
+
+        entries.push({id:item.id,nodeId:instance.id,labelId:label.id,component:item.component,screen:isStatus?'result':screenOf(item)});
+        let next=Math.max(label.parent===parent?label.y+label.height:0,instance.visible===false?0:instance.y+instance.height)+16;
+        if(item.description&&!content.description){const note=makeText(parent,item.description,next);if(item.parentId===null)layoutRanks.set(note.id,rank);next=note.y+note.height+16;}
         if(item.options?.length)warnings.push(item.label+': варианты выбора сохранены в плане, но не установлены в экземпляре.');
         finish(parent,next);
       }
       // Grow and reflow nested groups after their contents are placed.
-      function reflow(parent){let y=24;for(const child of parent.children||[]){if([...groups.values()].includes(child))reflow(child);child.y=y;y+=child.height+16;}if(parent.height<y+24)parent.resize(parent.width,y+24);}
-      reflow(form);
-      const maxHeight=Math.max(...root.children.map(n=>n.height));root.resize((statusIndex+1)*(width+64)-64,maxHeight);
+      function reflow(parent){
+        let y=24;
+        const ordered=[...(parent.children||[])];
+        if(Array.from(screens.values()).includes(parent))ordered.sort((a,b)=>(layoutRanks.get(a.id)||0)-(layoutRanks.get(b.id)||0));
+        for(const child of ordered){
+          if(child.visible===false)continue;
+          if([...groups.values()].includes(child))reflow(child);
+          child.y=y;y+=child.height+16;
+        }
+        parent.resize(parent.width,Math.max(80,y-16+24));
+      }
+      for(const screen of screens.values())reflow(screen);
+      for(const screen of root.children.filter(n=>!Array.from(screens.values()).includes(n))){let bottom=24;for(const child of screen.children||[])if(child.visible!==false)bottom=Math.max(bottom,child.y+child.height+24);screen.resize(screen.width,Math.max(320,bottom));}
+      const maxHeight=Math.max(...root.children.map(n=>n.height));root.resize((screenIndex+1)*(width+64)-64,maxHeight);
       sourceCurrent(d);
       active={root,frameId:d.frameId,pageId:d.pageId,sourceStamp:referenceStamp,entries,limitations:[...warnings,'Тексты заполняются внутри однозначно распознанных слотов. Неизвестные слоты используют внешний текст с предупреждением. Options, required и бизнес-условия не исполняются автоматически.','Альтернативные финальные статусы находятся на отдельных экранах.','Реестр описывает управляемые внутренние или внешние подписи; остальные внутренние правки проверяются человеком.','Реестр и откат доступны до закрытия плагина.']};
       active.writeStamp=labCanvasTree(root);draft=null;

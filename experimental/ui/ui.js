@@ -13,7 +13,7 @@ function mountLabUI({document:doc=globalThis.document,window:win=globalThis.wind
   const bind=(id,event,handler)=>{const target=$(id),key='on'+event,previous=target[key];target[key]=handler;handlers.push(()=>{if(target[key]===handler)target[key]=previous;});};
   const state = {busy:false,accepted:Array(8).fill(false),valid:Array(8).fill(false),evidence:Array(8).fill(null),canvasPending:null,canvasDraft:null,mappingRows:[],canvasRevision:null,canvasLibraryLoaded:false,rootId:null,snapshot:null,frame:null,frameEvidence:null,frameRequest:null,records:[],pending:null,pendingLibrary:null,libraryRequest:null,libraryCount:0,sequence:0,recordSequence:0};
   const uiLibraryProtocol='libraries-v2';
-  const canvasRevision='e4-component-content-v8';
+  const canvasRevision='e4-form-layout-v9';
   let libraryTimer;
   let inspectionTimer;
   $('status0').textContent='Ещё не проверено.';
@@ -171,9 +171,9 @@ function mountLabUI({document:doc=globalThis.document,window:win=globalThis.wind
   }
   function planPreview(plan){
     const lines=['Группы'];
-    for(const g of plan.groups)lines.push('• '+g.title+(g.component?' ['+g.component+']':''));
+    for(const g of plan.groups)lines.push('• '+g.title+(g.component?' ['+g.component+']':'')+(g.screen?' · экран '+g.screen:''));
     lines.push('\nКомпоненты');
-    for(const i of plan.items){lines.push('• '+i.label+' — '+i.component+(i.required===true?' (обязательное)':''));if(i.description)lines.push('  '+i.description);if(i.options?.length)lines.push('  Варианты: '+i.options.map(o=>o.label).join(', '));}
+    for(const i of plan.items){lines.push('• '+i.label+' — '+i.component+(i.screen?' · экран '+i.screen:'')+(i.required===true?' (обязательное)':''));if(i.value)lines.push('  Значение: '+i.value);if(i.description)lines.push('  '+i.description);if(i.options?.length)lines.push('  Варианты: '+i.options.map(o=>o.label).join(', '));}
     if(plan.rules.length){lines.push('\nПравила');for(const r of plan.rules)lines.push('• '+r.text);}
     if(plan.questions.length){lines.push('\nНужно уточнить');for(const q of plan.questions)lines.push('• '+q);}
     lines.push('\nПлан не привязан к библиотеке и не применён к холсту.');
@@ -226,7 +226,7 @@ function mountLabUI({document:doc=globalThis.document,window:win=globalThis.wind
     state.snapshot=snapshot;
     const options=snapshot.elements.filter(e=>e.editable).map(e=>{const o=doc.createElement('option');o.value=e.id;o.textContent=e.label+' ['+e.component+']';return o;});
     $('revisionTarget').replaceChildren(...options);
-    $('auditPreview5').textContent=snapshot.elements.map(e=>e.id+' · '+e.component+' · '+e.label+(e.visible?'':' (скрыт)')).join('\n')+'\n\nОграничения:\n'+snapshot.limitations.join('\n');
+    $('auditPreview5').textContent=snapshot.elements.map(e=>e.id+' · '+e.component+' · '+e.label+(e.screen?' ['+e.screen+']':'')+(e.visible?'':' (скрыт)')).join('\n')+'\n\nОграничения:\n'+snapshot.limitations.join('\n');
   }
   function clearMappings(){state.mappingRows=[];$('bindings4').replaceChildren();}
   function mappingPreview(data){
@@ -316,7 +316,7 @@ function mountLabUI({document:doc=globalThis.document,window:win=globalThis.wind
     canvasAction(4,'apply',input,result=>{
       state.rootId=result.rootId;state.accepted[4]=true;state.canvasDraft=null;state.valid[5]=true;
       state.evidence[4]={plan:state.evidence[3].validation.parsed,result};state.evidence[5]=result;
-      setSnapshot(result.snapshot);$('status4').textContent='Создан отдельный результат рядом с FRAME «'+(result.sourceFrame?.name||state.frame.name||state.frame.id)+'». Исходный FRAME сохранён.'+(result.referenceUpdated?' Использованы его актуальные размеры и положение.':'');$('status5').textContent='Прочитайте макет, ограничения и закрепите E5.';
+      setSnapshot(result.snapshot);$('preview4').textContent=[...result.warnings,...result.snapshot.limitations].filter((v,i,a)=>a.indexOf(v)===i).join('\n');$('status4').textContent='Создан отдельный результат рядом с FRAME «'+(result.sourceFrame?.name||state.frame.name||state.frame.id)+'». Исходный FRAME сохранён.'+(result.referenceUpdated?' Использованы его актуальные размеры и положение.':'');$('status5').textContent='Прочитайте макет, ограничения и закрепите E5.';
     });
   });
   bind('rollback4','click',()=>{

@@ -139,7 +139,7 @@ test('E4 prepare, apply and E5 never read the source FRAME children',async()=>{
 });
 test('E4 version probe reads neither the canvas nor library APIs',async()=>{
   const api=new Proxy({},{get(){throw new Error('Probe must not access the document');}});
-  const info=await labCreateCanvasRuntime(api).run('version');assert.equal(info.runtimeRevision,'e4-component-content-v8');assert.equal(info.scanScope,'libraries-only');
+  const info=await labCreateCanvasRuntime(api).run('version');assert.equal(info.runtimeRevision,'e4-form-layout-v9');assert.equal(info.scanScope,'libraries-only');
 });
 
 test('E4 retains all selected large catalogs and pages the complete candidate index',async()=>{
@@ -332,4 +332,49 @@ test('E4 fills Button and StatusTracker titles and hides only unassigned demo ac
   assert.equal(result.label,title);assert.equal(title.characters,'Заявка отправлена');assert.equal(button.visible,false);assert.equal(realLink.visible,true);
   const action=new f.Node('INSTANCE','Button'),label=new f.Node('TEXT','Button text');label.characters='Button text';action.appendChild(label);
   await labFillComponent(f.api,action,{component:'Button',label:'Подписать и отправить'});assert.equal(label.characters,'Подписать и отправить');assert.equal(label.visible,true);
+});
+
+test('E4 fits cards to content, overrides inherited auto layout and stretches fields inside padding',async()=>{
+ const f=fixture(),create=f.library.get('Island-key').createInstance;
+ f.library.get('Island-key').createInstance=()=>{const n=create(),detach=n.detachInstance.bind(n);n.detachInstance=()=>{const result=detach();result.layoutMode='HORIZONTAL';result.paddingLeft=0;result.height=900;return result;};return n;};
+ const {result}=await applied(f),root=f.api.getNodeById(result.rootId),form=root.children[0],card=form.children[0];
+ assert.equal(card.layoutMode,'NONE');assert.equal(card.paddingLeft,24);assert.ok(card.height<300);assert.ok(form.children[1].y>=card.y+card.height+16);
+ const instance=f.api.getNodeById(result.snapshot.elements.find(e=>e.id==='name').nodeId);assert.equal(instance.x,24);assert.equal(instance.width,card.width-48);
+ const label=instance.parent.children.find(n=>n.characters==='Имя');assert.ok(label.y<instance.y,'external label precedes input');
+});
+test('E4 separates explicitly planned signature stage and centers compact result screens',async()=>{
+ const f=fixture();f.plan.groups[1].screen='signature';const {result}=await applied(f),root=f.api.getNodeById(result.rootId);
+ assert.equal(result.snapshot.elements.find(e=>e.id==='address').screen,'signature');
+ const signature=root.children.find(n=>n.name==='Подпись');assert.ok(signature);assert.equal(signature.children.length,1);
+ assert.equal(root.children[0].children.length,1);
+ const status=f.api.getNodeById(result.snapshot.elements.find(e=>e.id==='success').nodeId);
+ assert.equal(status.x,(status.parent.width-status.width)/2);assert.ok(status.parent.height<708);
+});
+test('E4 removes sample monetary values and localizes the SMS placeholder without inventing a calculation',async()=>{
+ const {labFillComponent}=require('../main.js'),f=fixture(),n=new f.Node('INSTANCE','Amount'),amount=new f.Node('TEXT','Amount');amount.characters='8 967 452,31 ₽';n.appendChild(amount);
+ await labFillComponent(f.api,n,{component:'Amount',label:'Итоговая сумма'});assert.equal(amount.characters,'—');
+ await labFillComponent(f.api,n,{component:'Amount',label:'Итоговая сумма',value:'150 ₽'});assert.equal(amount.characters,'150 ₽');
+ const sms=new f.Node('INSTANCE','SMSField'),placeholder=new f.Node('TEXT','Placeholder');placeholder.characters='Type code';sms.appendChild(placeholder);
+ await labFillComponent(f.api,sms,{component:'SMSField',label:'СМС-код'});assert.equal(placeholder.characters,'Введите код');
+});
+test('E4 excludes destructive button variants for investment and accepts them for deletion',()=>{
+ const {labRecommendBinding}=require('../main.js'),f=fixture();
+ const candidates=new Map([['red',{key:'red',knowledgeName:'Button',path:'Button / Primary / Danger / Default'}],['normal',{key:'normal',knowledgeName:'Button',path:'Button / Primary / Default'}]]);
+ assert.equal(labRecommendBinding({id:'b',component:'Button',label:'Инвестировать'},f.plan,candidates).candidate.key,'normal');
+ assert.equal(labRecommendBinding({id:'b',component:'Button',label:'Инвестировать'},f.plan,new Map([['red',candidates.get('red')]])).candidate,null);
+ assert.ok(labRecommendBinding({id:'b',component:'Button',label:'Удалить'},f.plan,candidates).candidate);
+});
+
+test('E4 rejects a child moved to another stage before importing components',async()=>{
+ const f=fixture();f.plan.groups[0].screen='signature';f.plan.items[0].screen='form';
+ await assert.rejects(prepared(f),/меняет экран/);assert.equal(f.imports.length,0);assert.equal(f.page.children.length,1);
+});
+
+test('E4 typography keeps assigned content instead of imported tabs and badge samples',async()=>{
+ const {labFillComponent}=require('../main.js'),f=fixture(),n=new f.Node('INSTANCE','Title');
+ const title=new f.Node('TEXT','Title text');title.characters='An informative title that captures the main idea of this section or feature';n.appendChild(title);
+ const badge=new f.Node('TEXT','Badge');badge.characters='100000';n.appendChild(badge);
+ const tabs=new f.Node('FRAME','Tabs'),tab=new f.Node('TEXT','Tab');tab.characters='Tab name';tabs.appendChild(tab);n.appendChild(tabs);
+ const result=await labFillComponent(f.api,n,{component:'Title',label:'Инвестирование в ЦФА'});
+ assert.equal(result.label,title);assert.equal(title.characters,'Инвестирование в ЦФА');assert.equal(badge.visible,false);assert.equal(tabs.visible,false);assert.equal(title.fontSize,24);
 });

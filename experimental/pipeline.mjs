@@ -9,7 +9,7 @@ function snapshot(value){
   if(!keys(value,['snapshotId','rootId','pinned','elements','limitations'])||!text(value.snapshotId,256)||!text(value.rootId,256)||value.pinned!==true||!Array.isArray(value.elements)||!value.elements.length||value.elements.length>512||!strings(value.limitations))bad('Нужен закреплённый снимок E5.');
   const ids=new Set();
   for(const e of value.elements){
-    if(!keys(e,['id','nodeId','component','label','editable','visible'])||!text(e.id,128)||ids.has(e.id)||!text(e.nodeId,256)||!text(e.component,256)||!text(e.label,3000)||typeof e.editable!=='boolean'||typeof e.visible!=='boolean')bad('Повреждён реестр элементов E5.');
+    if(!keys(e,['id','nodeId','component','label','editable','visible','screen'])||!text(e.id,128)||ids.has(e.id)||!text(e.nodeId,256)||!text(e.component,256)||!text(e.label,3000)||typeof e.editable!=='boolean'||typeof e.visible!=='boolean'||e.screen!==undefined&&!['form','review','signature','result'].includes(e.screen))bad('Повреждён реестр элементов E5.');
     ids.add(e.id);
   }
   return value;
@@ -34,7 +34,7 @@ export function pipelineInput(stage,input){
   if(!validateFormPlan(input.plan,{requirementIds:[...ids],componentNames:names}).valid)bad('План E7 не соответствует требованиям и реестру E5.');
   const registry=new Map(current.elements.map(e=>[e.id,e]));
   if([...input.plan.groups,...input.plan.items].some(e=>!registry.has(e.id)))bad('В снимке E5 отсутствуют элементы плана.');
-  return {data:{snapshot:current,requirements:input.requirements,rules:input.plan.rules,questions:input.plan.questions,limitations:input.plan.limitations},context:{snapshotId:current.snapshotId,requirementIds:[...ids],elements:current.elements}};
+  return {data:{snapshot:current,requirements:input.requirements,rules:input.plan.rules,questions:input.plan.questions,limitations:input.plan.limitations,screenAssignments:current.elements.map(e=>({id:e.id,screen:e.screen||'form'}))},context:{snapshotId:current.snapshotId,requirementIds:[...ids],elements:current.elements}};
 }
 export function validateRevision(value,context){
   const errors=[];
@@ -55,6 +55,9 @@ export function validateUserflow(value,context){
   for(const n of value.nodes){
     if(!keys(n,['id','title','kind','itemIds','requirementIds'])||!text(n.id,128)||ids.has(n.id)||!text(n.title,1000)||!['form','status'].includes(n.kind)||!Array.isArray(n.itemIds)||!n.itemIds.length||n.itemIds.length>512||new Set(n.itemIds).size!==n.itemIds.length||n.itemIds.some(id=>!elements.has(id))){errors.push('Некорректное состояние E7.');continue;}
     ids.add(n.id);nodes.set(n.id,n);refs(n.requirementIds);
+    const screenNames=new Set(n.itemIds.map(id=>elements.get(id)?.screen).filter(Boolean));
+    if(screenNames.size>1)errors.push('В состоянии смешаны разные экраны.');
+    if(n.id===value.entryId&&screenNames.size&&!screenNames.has('form'))errors.push('Вход должен соответствовать экрану form.');
     const statuses=n.itemIds.filter(id=>elements.get(id).component==='StatusTracker');
     if(n.kind==='status'&&statuses.length!==1)errors.push('Каждый финальный экран должен содержать один альтернативный StatusTracker.');
     if(n.kind==='form'&&statuses.length)errors.push('Финальный StatusTracker не должен показываться в исходной форме.');
@@ -65,7 +68,7 @@ export function validateUserflow(value,context){
   }
   const entry=nodes.get(value.entryId);
   if(entry?.kind!=='form')errors.push('Вход E7 должен быть состоянием формы.');
-  for(const e of context.elements.filter(e=>!['Island','Group','StatusTracker'].includes(e.component)&&e.visible))if(!entry?.itemIds.includes(e.id))errors.push('В исходном состоянии потерян элемент '+e.id+'.');
+  for(const e of context.elements.filter(e=>!['Island','Group','StatusTracker'].includes(e.component)&&e.visible&&(!e.screen||e.screen==='form')))if(!entry?.itemIds.includes(e.id))errors.push('В исходном состоянии потерян элемент '+e.id+'.');
   const reached=new Set([value.entryId]);let changed=true;
   while(changed){changed=false;for(const e of value.edges)if(reached.has(e.from)&&!reached.has(e.to)){reached.add(e.to);changed=true;}}
   for(const id of nodes.keys())if(!reached.has(id))errors.push('В графе есть недостижимое состояние.');
