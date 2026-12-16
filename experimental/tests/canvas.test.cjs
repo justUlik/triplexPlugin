@@ -6,7 +6,7 @@ async function applied(f=fixture()){const p=await prepared(f);const result=await
 test('E4 preview reads real candidates without importing or writing; ambiguity remains explicit',async()=>{
   const f=fixture(),before=labCanvasTree(f.page),p=await prepared(f);
   assert.equal(labCanvasTree(f.page),before);assert.equal(f.imports.length,0);assert.equal(p.preview.choices.length,3);
-  const duplicate=new f.Node('COMPONENT','TextField');duplicate.key='other';f.page.appendChild(duplicate);
+  const duplicate=new f.Node('COMPONENT','TextField');duplicate.key='other';f.source.appendChild(duplicate);
   const again=await p.runtime.run('prepare',{plan:f.plan,frameId:f.source.id});assert.equal(again.choices.find(c=>c.component==='TextField').selectedKey,'');
   await assert.rejects(p.runtime.run('apply',p.input),/Сначала/);
   await assert.rejects(p.runtime.run('apply',{draftId:again.draftId,bindings:{}}),/Выберите/);
@@ -69,9 +69,10 @@ test('E4 refuses cycles, forged keys, deleted parents and invalid rules before a
 });
 
 test('E4 can use local components even when library APIs fail, but an explicit library never silently falls back',async()=>{
-  const f=fixture();for(const c of f.library.values())f.page.appendChild(c);
+  const f=fixture();for(const c of f.library.values())f.source.appendChild(c);
   f.api.getLibraryListAsync=async()=>{throw new Error('Unavailable');};
-  const {runtime,preview,input}=await prepared(f);assert.match(preview.warnings.join(' '),/локальные/);
+  const {runtime,preview,input}=await prepared(f);assert.match(preview.warnings.join(' '),/выбранного FRAME/);
+  input.bindings=Object.fromEntries(preview.choices.map(c=>[c.component,c.candidates.find(v=>v.knowledgeName===c.component).key]));
   const result=await runtime.run('apply',input);assert.equal(result.created,true);assert.equal(f.imports.length,0);
   await runtime.run('rollback');await assert.rejects(runtime.run('prepare',{plan:f.plan,frameId:f.source.id,libraryKey:'explicit'}),/Unavailable/);
 });
@@ -93,4 +94,40 @@ test('E6 rolls back a multi-label edit if any text setter fails',async()=>{
   let value=address.characters;Object.defineProperty(address,'characters',{get(){return value;},set(v){if(v==='New address')throw new Error('Setter failure');value=v;}});
   await assert.rejects(runtime.run('revise',{snapshotId:pin.snapshot.snapshotId,targetIds:['name','address'],changes:[{op:'setText',id:'name',text:'New name'},{op:'setText',id:'address',text:'New address'}]}),/Setter failure/);
   assert.equal(name.characters,'Имя');assert.equal(address.characters,'Адрес');
+});
+
+test('E4 aggregates several libraries and applies components from different catalogs',async()=>{
+  const f=fixture(),reads=[];
+  f.api.getLibraryListAsync=async()=>[{key:'fields',name:'Fields',subscribed:true},{key:'layout',name:'Layout',subscribed:true},{key:'statuses',name:'Statuses',subscribed:true}];
+  const catalogs={fields:['TextField-key'],layout:['Island-key'],statuses:['StatusTracker-key']};
+  f.api.getLibraryByKeyAsync=async key=>{reads.push(key);return {componentList:catalogs[key].map(k=>({key:k,name:f.library.get(k).name,type:'COMPONENT'}))};};
+  const {runtime,preview,input}=await prepared(f);
+  assert.deepEqual(reads,['fields','layout','statuses']);assert.equal(preview.catalogs.length,3);
+  assert.equal(preview.choices.find(c=>c.component==='TextField').candidates[0].libraries[0].name,'Fields');
+  const result=await runtime.run('apply',input);assert.equal(result.created,true);assert.ok(f.imports.includes('Island-key'));assert.ok(f.imports.includes('StatusTracker-key'));
+});
+test('E4 can explicitly select multiple libraries, validates keys and keeps duplicates ambiguous',async()=>{
+  const f=fixture(),reads=[];
+  f.api.getLibraryListAsync=async()=>['fields','layout','duplicate'].map(key=>({key,name:key,subscribed:true}));
+  f.api.getLibraryByKeyAsync=async key=>{reads.push(key);return {componentList:key==='layout'?[{key:'Island-key',name:'Island',type:'COMPONENT'}]:[{key:key==='fields'?'TextField-key':'another-field',name:'TextField',type:'COMPONENT'}]};};
+  const runtime=labCreateCanvasRuntime(f.api);
+  const selected=await runtime.run('prepare',{plan:f.plan,frameId:f.source.id,libraryKeys:['fields','layout']});assert.deepEqual(reads,['fields','layout']);assert.equal(selected.choices.find(c=>c.component==='TextField').selectedKey,'TextField-key');
+  const all=await runtime.run('prepare',{plan:f.plan,frameId:f.source.id,libraryKeys:[]});assert.equal(all.choices.find(c=>c.component==='TextField').selectedKey,'');
+  for(const libraryKeys of [['missing'],['fields','fields'],'fields'])await assert.rejects(runtime.run('prepare',{plan:f.plan,frameId:f.source.id,libraryKeys}),/библиотек/);
+});
+test('E4 ignores unrelated large page branches and does not enumerate their descendants',async()=>{
+  const f=fixture();
+  const unrelated=new f.Node('FRAME','Unrelated');f.page.appendChild(unrelated);
+  Object.defineProperty(unrelated,'children',{get(){throw new Error('Must never inspect unrelated children');}});
+  for(let i=0;i<6000;i++)f.page.appendChild(new f.Node('TEXT','Other node'));
+  const {preview}=await prepared(f);assert.equal(preview.scanScope,'selected-frame');assert.equal(preview.scannedNodes,1);assert.equal(preview.choices.find(c=>c.component==='TextField').selectedKey,'TextField-key');
+});
+test('E4 keeps healthy catalogs when another is unavailable and requires manual confirmation',async()=>{
+  const f=fixture(),catalog=f.api.getLibraryByKeyAsync;
+  f.api.getLibraryListAsync=async()=>[{key:'good',name:'Components',subscribed:true},{key:'broken',name:'Broken',subscribed:true}];
+  f.api.getLibraryByKeyAsync=async key=>{if(key==='broken')throw new Error('Denied');return catalog(key);};
+  const {runtime,preview}=await prepared(f);assert.equal(preview.catalogs.length,1);assert.match(preview.warnings.join(' '),/Broken/);assert.ok(preview.choices.every(c=>c.selectedKey===''));
+  const bindings=Object.fromEntries(preview.choices.map(c=>[c.component,c.candidates.find(v=>v.knowledgeName===c.component).key]));
+  assert.equal((await runtime.run('apply',{draftId:preview.draftId,bindings})).created,true);
+  await runtime.run('rollback');await assert.rejects(runtime.run('prepare',{plan:f.plan,frameId:f.source.id,libraryKeys:['good','broken']}),/Broken/);
 });

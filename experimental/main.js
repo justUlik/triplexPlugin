@@ -1354,34 +1354,52 @@ function labCreateCanvasRuntime(api){
     const frame=target(input.frameId),page=api.currentPage;
     if(page.selection.length!==1||page.selection[0].id!==frame.id)throw new Error('Для E4 выделите исходный FRAME.');
     const d={id:uid('draft'),frameId:frame.id,pageId:page.id,sourceStamp:labCanvasTree(frame),plan:JSON.parse(JSON.stringify(input.plan)),components:new Map()};
-    const candidates=new Map(),add=(component,source,knowledgeName,name=component.name)=>{
+    const candidates=new Map(),add=(component,source,knowledgeName,name=component.name,library=null)=>{
       if(!component?.key)return;
-      if(!candidates.has(component.key))candidates.set(component.key,{key:component.key,label:name||component.key,source,knowledgeName});
+      if(!candidates.has(component.key))candidates.set(component.key,{key:component.key,label:name||component.key,source,knowledgeName,libraries:[]});
+      const candidate=candidates.get(component.key);
+      if(!candidate.knowledgeName&&knowledgeName)candidate.knowledgeName=knowledgeName;
+      if(library&&!candidate.libraries.some(l=>l.key===library.key))candidate.libraries.push({key:library.key,name:library.name});
       if(source==='local')d.components.set(component.key,component);
     };
     let scanned=0;
     function scan(n,depth=0){
-      if(depth>100||++scanned>5000)throw new Error('На странице слишком много узлов для E4. Используйте отдельную страницу теста.');
+      if(depth>100||++scanned>5000)throw new Error('Выбранный FRAME превышает лимит E4: 5000 узлов/100 уровней. Выберите меньший FRAME.');
       if(n.type==='COMPONENT')add(n,'local',labKnowledge(n.name)?.name||labKnowledge(n.parent?.name)?.name);
       if(n.type==='INSTANCE'&&n.mainComponent)add(n.mainComponent,'local',labKnowledge(n.mainComponent.name)?.name||labKnowledge(n.mainComponent.parent?.name)?.name);
       for(const child of n.children||[])scan(child,depth+1);
     }
-    scan(page);
-    const warnings=[];
+    // Unrelated page branches may contain thousands of nodes. They are not E4 inputs.
+    scan(frame);
+    const requested=input.libraryKeys===undefined?(input.libraryKey===undefined?[]:[input.libraryKey]):input.libraryKeys;
+    if(!Array.isArray(requested)||requested.length>256||requested.some(k=>typeof k!=='string'||!k.trim())||new Set(requested).size!==requested.length||input.libraryKeys!==undefined&&input.libraryKey!==undefined)throw new Error('Передайте список различных ключей библиотек E4.');
+    const warnings=[],catalogs=[];let catalogsIncomplete=false;
     try{
       if(typeof api.getLibraryListAsync!=='function'||typeof api.getLibraryByKeyAsync!=='function')throw new Error('API библиотеки недоступен.');
       const libraries=await labLibraries(api);
-      const lib=input.libraryKey?libraries.find(l=>l.key===input.libraryKey):libraries.length===1?libraries[0]:null;
-      if(input.libraryKey&&!lib)throw new Error('Выбранная библиотека больше не подключена.');
-      if(lib){const data=await api.getLibraryByKeyAsync(lib.key);for(const c of labCatalog(data?.componentList,lib.key).filter(c=>c.type!=='COMPONENT_SET'))add(c,'library',c.knowledgeName,c.name);}
-      else if(libraries.length>1)warnings.push('Подключено несколько библиотек. Для загрузки каталога выберите одну в E4; локальные компоненты доступны отдельно.');
-    }catch(error){if(input.libraryKey)throw error;warnings.push('Каталог не прочитан; доступны локальные компоненты: '+error.message);}
+      if(requested.some(key=>!libraries.some(l=>l.key===key)))throw new Error('Одна из выбранных библиотек больше не подключена.');
+      const selected=requested.length?libraries.filter(l=>requested.includes(l.key)):libraries;
+      for(const lib of selected){
+        try{
+          const data=await api.getLibraryByKeyAsync(lib.key);
+          if(data?.componentList!==undefined&&!Array.isArray(data.componentList))throw new Error('Некорректный каталог компонентов.');
+          const components=labCatalog(data?.componentList,lib.key).filter(c=>c.type!=='COMPONENT_SET');
+          for(const c of components)add(c,'library',c.knowledgeName,c.name,lib);
+          catalogs.push({key:lib.key,name:lib.name,componentCount:components.length});
+          if(!components.length)warnings.push('Библиотека «'+lib.name+'» не содержит доступных компонентов.');
+        }catch(error){
+          if(requested.length)throw new Error('Не удалось прочитать библиотеку «'+lib.name+'»: '+error.message);
+          catalogsIncomplete=true;warnings.push('Библиотека «'+lib.name+'» недоступна: '+error.message+'. Остальные каталоги прочитаны отдельно; проверьте сопоставления вручную.');
+        }
+        sourceCurrent(d);
+      }
+    }catch(error){if(requested.length)throw error;catalogsIncomplete=true;warnings.push('Не удалось получить все каталоги; доступны прочитанные компоненты и экземпляры выбранного FRAME: '+error.message);}
     sourceCurrent(d);
     const types=[...new Set([...d.plan.groups.filter(g=>g.component).map(g=>g.component),...d.plan.items.map(i=>i.component)])];
     d.candidates=candidates;draft=d;
-    const choices=types.map(component=>{const exact=[...candidates.values()].filter(c=>c.knowledgeName===component);return {component,selectedKey:exact.length===1?exact[0].key:'',candidates:[...candidates.values()].filter(c=>!c.knowledgeName||c.knowledgeName===component).map(({key,label,source,knowledgeName})=>({key,label,source,knowledgeName})).sort((a,b)=>Number(b.knowledgeName===component)-Number(a.knowledgeName===component))};});
-    if(JSON.stringify(choices).length>500000){draft=null;throw new Error('Список сопоставлений E4 превышает 500000 символов. Используйте страницу с локальными компонентами или меньший каталог. Данные не обрезаны.');}
-    return {draftId:d.id,frameId:frame.id,choices,warnings,limitations:['Island создаётся из выбранного компонента с отсоединением экземпляра и заменой его содержимого.','Подписи и пояснения размещаются отдельными текстовыми слоями рядом с экземплярами. Варианты, required и options остаются в плане; интерактивность и бизнес-правила не исполняются.','Каждый StatusTracker размещается на отдельном экране результата. Исходный FRAME сохраняется.','Откат и реестр доступны в текущем сеансе плагина.']};
+    const choices=types.map(component=>{const exact=[...candidates.values()].filter(c=>c.knowledgeName===component);return {component,selectedKey:exact.length===1&&!catalogsIncomplete?exact[0].key:'',candidates:[...candidates.values()].filter(c=>!c.knowledgeName||c.knowledgeName===component).map(({key,label,source,knowledgeName,libraries})=>({key,label,source,knowledgeName,libraries})).sort((a,b)=>Number(b.knowledgeName===component)-Number(a.knowledgeName===component))};});
+    if(JSON.stringify(choices).length>500000){draft=null;throw new Error('Список сопоставлений E4 превышает 500000 символов. Выберите нужные библиотеки в E4, исключив ненужные каталоги. Данные не обрезаны.');}
+    return {draftId:d.id,frameId:frame.id,choices,warnings,catalogs,scanScope:'selected-frame',scannedNodes:scanned,limitations:['Island создаётся из выбранного компонента с отсоединением экземпляра и заменой его содержимого.','Подписи и пояснения размещаются отдельными текстовыми слоями рядом с экземплярами. Варианты, required и options остаются в плане; интерактивность и бизнес-правила не исполняются.','Каждый StatusTracker размещается на отдельном экране результата. Исходный FRAME сохраняется.','Откат и реестр доступны в текущем сеансе плагина.']};
   }
   async function apply(input){
     const d=draft;

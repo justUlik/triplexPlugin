@@ -186,7 +186,10 @@ test('E2 can be accepted before selecting a FRAME and later frame/library change
 test('real main and built React UI complete E4→E5→E6→E5→E7 and block stale exports',async t=>{
   const ui=await rendered();t.after(()=>ui.dom.window.close());
   const {fixture}=require('./helpers/canvas.cjs'),f=fixture();
-  const api={...f.api,showUI(){},ui:{postMessage:message=>ui.win.dispatchEvent(new ui.win.MessageEvent('message',{source:ui.win.parent,data:{pluginMessage:message}}))}};
+  const catalogReads=[];
+  const api={...f.api,showUI(){},ui:{postMessage:message=>ui.win.dispatchEvent(new ui.win.MessageEvent('message',{source:ui.win.parent,data:{pluginMessage:message}}))},
+    getLibraryListAsync:async()=>['fields','layout','icons'].map(key=>({key,name:key,subscribed:true})),
+    getLibraryByKeyAsync:async key=>{catalogReads.push(key);assert.notEqual(key,'icons');return {componentList:[...f.library.values()].filter(c=>key==='fields'?c.name==='TextField':['Island','StatusTracker'].includes(c.name)).map(c=>({key:c.key,name:c.name,type:'COMPONENT'}))};}};
   vm.runInNewContext(fs.readFileSync(path.join(root,'main.js'),'utf8'),{pixso:api,__html__:''});
   ui.win.postMessage=data=>{ui.sent.push(data.pluginMessage);api.ui.onmessage(data.pluginMessage);};
   await pass0(ui);
@@ -195,7 +198,14 @@ test('real main and built React UI complete E4→E5→E6→E5→E7 and block sta
   const req={requirements:['Получатель','Адрес','Исходы'].map((text,i)=>({id:'r'+(i+1),kind:'field',text,sourceRefs:['brief']})),questions:[]};
   ui.setReply(req);await click(ui,'run2');input(ui.win,'review','Проверены все поля');await click(ui,'accept2');
   ui.setReply(f.plan);await click(ui,'run3');await click(ui,'accept3');
+  ui.$('canvasLibraries').click();await until(()=>ui.$('canvasLibrary').options.length===3);
+  assert.equal(ui.$('canvasLibrary').multiple,true);assert.equal(ui.$('canvasLibrary').selectedOptions.length,0);
+  for(const option of ui.$('canvasLibrary').options)option.selected=option.value!=='icons';
+  ui.$('canvasLibrary').dispatchEvent(new ui.win.Event('change'));
   await click(ui,'prepare4');assert.equal(ui.$('bindings4').querySelectorAll('select').length,3);assert.equal(ui.$('apply4').disabled,false);
+  assert.deepEqual(catalogReads,['fields','layout']);assert.match(ui.$('preview4').textContent,/Прочитано библиотек: 2/);
+  assert.match(ui.$('bindings4').textContent,/fields \[fields\]/);assert.match(ui.$('bindings4').textContent,/layout \[layout\]/);
+  assert.equal(ui.sent.findLast(m=>m.type==='labCanvas'&&m.command==='prepare').input.libraryKeys.join(','),'fields,layout');
   await click(ui,'apply4');assert.equal(f.page.children.length,2);assert.equal(ui.$('run6').disabled,true);
   input(ui.win,'review5','Сверены Island и отдельные финальные статусы; ограничения приняты');await click(ui,'accept5');assert.equal(ui.$('run7').disabled,false);
   ui.$('revisionTarget').value='name';ui.$('revisionTarget').dispatchEvent(new ui.win.Event('change'));input(ui.win,'revisionText','Заменить Имя на Получатель');

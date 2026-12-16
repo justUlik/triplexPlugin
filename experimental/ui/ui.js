@@ -62,17 +62,20 @@ function mountLabUI({document:doc=globalThis.document,window:win=globalThis.wind
     controls();
   }
   function invalidateCatalog(){if(!state.frame){state.valid[1]=false;state.accepted[1]=false;state.evidence[1]=null;}controls();}
+  function canvasLibraryKeys(){
+    const select=$('canvasLibrary');
+    return [...(select.selectedOptions||[{value:select.value}])].map(o=>o.value).filter(Boolean).sort();
+  }
   function libraryOptions(items) {
     const current=$('library').value||'';
     const choices=new Map();
     for(const item of items)if(item&&typeof item.key==='string'&&item.key.trim())choices.set(item.key,typeof item.name==='string'&&item.name.trim()?item.name:item.key);
     const counts=new Map();for(const name of choices.values())counts.set(name,(counts.get(name)||0)+1);
     const auto=doc.createElement('option');auto.value='';auto.textContent=choices.size?'Определить автоматически':'Pixso вернул пустой список';
-    const canvasCurrent=$('canvasLibrary').value;
-    const canvasAuto=doc.createElement('option');canvasAuto.value='';canvasAuto.textContent='Локальные компоненты / единственная библиотека';
-    const canvasOptions=[canvasAuto];for(const [key,name] of choices){const option=doc.createElement('option');option.value=key;option.textContent=name;canvasOptions.push(option);}
-    $('canvasLibrary').replaceChildren(...canvasOptions);$('canvasLibrary').value=choices.has(canvasCurrent)?canvasCurrent:'';
-    if(canvasCurrent!==$('canvasLibrary').value){state.canvasDraft=null;$('bindings4').replaceChildren();}
+    const canvasCurrent=canvasLibraryKeys();
+    const canvasOptions=[];for(const [key,name] of choices){const option=doc.createElement('option');option.value=key;option.textContent=counts.get(name)>1?name+' ('+key+')':name;option.selected=canvasCurrent.includes(key);canvasOptions.push(option);}
+    $('canvasLibrary').replaceChildren(...canvasOptions);
+    if(JSON.stringify(canvasCurrent)!==JSON.stringify(canvasLibraryKeys())){state.canvasDraft=null;$('bindings4').replaceChildren();}
     const options=[auto];
     for(const [key,name] of choices){const option=doc.createElement('option');option.value=key;option.textContent=counts.get(name)>1?name+' ('+key+')':name;options.push(option);}
     $('library').replaceChildren(...options);$('library').value=choices.has(current)?current:'';
@@ -202,11 +205,11 @@ function mountLabUI({document:doc=globalThis.document,window:win=globalThis.wind
       const label=doc.createElement('label');label.textContent=row.component;
       const select=doc.createElement('select');select.dataset.component=row.component;
       const blank=doc.createElement('option');blank.value='';blank.textContent='Выберите компонент';select.appendChild(blank);
-      for(const c of row.candidates){const o=doc.createElement('option');o.value=c.key;o.textContent=c.label+' · '+c.source+(c.knowledgeName?' · '+c.knowledgeName:'');select.appendChild(o);}
+      for(const c of row.candidates){const o=doc.createElement('option');o.value=c.key;o.textContent=c.label+' · '+(c.libraries?.length?c.libraries.map(l=>l.name+' ['+l.key+']').join(', '):'выбранный FRAME')+(c.knowledgeName?' · '+c.knowledgeName:'');select.appendChild(o);}
       select.value=row.selectedKey;select.onchange=()=>controls();label.appendChild(select);return label;
     });
     $('bindings4').replaceChildren(...rows);
-    $('preview4').textContent=[...data.warnings,...data.limitations].join('\n');
+    $('preview4').textContent=['Прочитано библиотек: '+(data.catalogs?.length||0)+'. Узлов выбранного FRAME: '+(data.scannedNodes??'не передано')+'.',...(data.catalogs||[]).map(l=>l.name+': '+l.componentCount+' компонентов'),...data.warnings,...data.limitations].join('\n');
   }
   function bindings(){
     const out={};for(const select of $('bindings4').querySelectorAll('select'))out[select.dataset.component]=select.value;return out;
@@ -222,11 +225,11 @@ function mountLabUI({document:doc=globalThis.document,window:win=globalThis.wind
     finally{if(!disposed){state.busy=false;controls();}}
   }
   bind('canvasLibraries','click',requestLibraries);
-  bind('canvasLibrary','change',()=>{state.canvasDraft=null;$('bindings4').replaceChildren();$('status4').textContent='Каталог изменён. Подготовьте сопоставление заново.';controls();});
+  bind('canvasLibrary','change',()=>{state.canvasDraft=null;$('bindings4').replaceChildren();$('status4').textContent='Библиотеки изменены. Подготовьте сопоставление заново.';controls();});
   bind('prepare4','click',()=>{
     if(!state.accepted[3]||state.rootId)return;
     state.canvasDraft=null;$('bindings4').replaceChildren();
-    canvasAction(4,'prepare',{plan:state.evidence[3].validation.parsed,frameId:state.frame.id,libraryKey:$('canvasLibrary').value||undefined},result=>{state.canvasDraft=result;mappingPreview(result);$('status4').textContent='Проверьте каждое сопоставление и ограничения перед применением.';});
+    canvasAction(4,'prepare',{plan:state.evidence[3].validation.parsed,frameId:state.frame.id,libraryKeys:canvasLibraryKeys()},result=>{state.canvasDraft=result;mappingPreview(result);$('status4').textContent='Проверьте каждое сопоставление и ограничения перед применением.';});
   });
   bind('apply4','click',()=>{
     if(!state.accepted[3]||!state.canvasDraft||state.rootId)return;
