@@ -1431,7 +1431,7 @@ function labRecommendBinding(entry,plan,candidates){
   return {candidate:best.candidate,confidence,reason:reason.join('; ')};
 }
 
-const labCanvasProtocol='e4-auto-bindings-v6';
+const labCanvasProtocol='e4-fixed-target-v7';
 function labCanvasReference(node){
   // E4 uses the FRAME as a position/size reference, never as a tree to inspect.
   return JSON.stringify({id:node.id,type:node.type,name:node.name,parentId:node.parent?.id,removed:node.removed,locked:node.locked,x:node.x,y:node.y,width:node.width,height:node.height,absoluteTransform:node.absoluteTransform});
@@ -1441,9 +1441,20 @@ function labCreateCanvasRuntime(api){
   const session=Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
   const uid=kind=>kind+'-'+session+'-'+(++sequence);
   const find=id=>api.getNodeById(id);
-  function target(id){const n=find(id);if(!n||n.type!=='FRAME'||n.removed||n.locked)throw new Error('Целевой FRAME недоступен или заблокирован.');return n;}
+  function target(id){const n=find(id);if(!n||n.type!=='FRAME'||n.removed)throw new Error('Исходный FRAME не найден или удалён. Выберите другой FRAME в E1.');return n;}
+  function referencePage(node){
+    const seen=new Set();let parent=node;
+    while(parent&&parent.type!=='PAGE'){
+      if(seen.has(parent.id)||seen.size>=500)throw new Error('Не удалось определить страницу исходного FRAME.');
+      seen.add(parent.id);parent=parent.parent;
+    }
+    return parent?.id;
+  }
   function sourceCurrent(d){
-    if(api.currentPage.id!==d.pageId||api.currentPage.selection.length!==1||api.currentPage.selection[0].id!==d.frameId||labCanvasReference(target(d.frameId))!==d.sourceStamp)throw new Error('Исходный FRAME, страница или выделение изменились. Подготовьте E4 заново.');
+    if(api.currentPage.id!==d.pageId)throw new Error(d.ready?'Открыта другая страница. Вернитесь на страницу исходного FRAME и повторите применение E4. Повторный подбор не нужен.':'Открыта другая страница. Вернитесь на страницу FRAME, сохранённого в E1, и повторите подбор E4.');
+    const frame=target(d.frameId);
+    if(referencePage(frame)!==d.pageId)throw new Error('Исходный FRAME перемещён на другую страницу. Выберите его заново в E1.');
+    return frame;
   }
   function activeCurrent(snapshotId,requirePinned=true){
     if(!active||active.root.removed||active.root.parent?.id!==active.pageId||api.currentPage.id!==active.pageId)throw new Error('Результат E4 недоступен на текущей странице.');
@@ -1468,11 +1479,12 @@ function labCreateCanvasRuntime(api){
   async function prepare(input){
     draft=null;
     labValidateCanvasPlan(input.plan);
-    const frame=target(input.frameId),page=api.currentPage;
-    if(page.selection.length!==1||page.selection[0].id!==frame.id)throw new Error('Для E4 выделите исходный FRAME.');
+    const frame=target(input.frameId),pageId=referencePage(frame);
+    if(!pageId)throw new Error('У исходного FRAME нет доступной страницы. Выберите другой FRAME в E1.');
     const requested=input.libraryKeys===undefined?(input.libraryKey===undefined?[]:[input.libraryKey]):input.libraryKeys;
     if(!Array.isArray(requested)||!requested.length||requested.length>256||requested.some(k=>typeof k!=='string'||!k.trim())||new Set(requested).size!==requested.length||input.libraryKeys!==undefined&&input.libraryKey!==undefined)throw new Error('Сначала отметьте нужные библиотеки в E4. Без явного выбора каталоги не читаются.');
-    const d={id:uid('draft'),frameId:frame.id,pageId:page.id,sourceStamp:labCanvasReference(frame),plan:JSON.parse(JSON.stringify(input.plan))};
+    const d={id:uid('draft'),frameId:frame.id,pageId,sourceStamp:labCanvasReference(frame),plan:JSON.parse(JSON.stringify(input.plan))};
+    sourceCurrent(d);
     const candidates=new Map(),warnings=[],catalogs=[];
     if(typeof api.getLibraryByKeyAsync!=='function')throw new Error('API библиотеки недоступен.');
     const libraries=await labLibraries(api);
@@ -1493,7 +1505,7 @@ function labCreateCanvasRuntime(api){
     }
     sourceCurrent(d);
     const types=[...new Set([...d.plan.groups.filter(g=>g.component).map(g=>g.component),...d.plan.items.map(i=>i.component)])];
-    d.candidates=candidates;d.types=types;draft=d;
+    d.candidates=candidates;d.types=types;d.ready=true;draft=d;
     const unknownCount=[...candidates.values()].filter(c=>!c.knowledgeName).length;
     const choices=labBindingEntries(d.plan).map(entry=>{
       const exact=[...candidates.values()].filter(c=>(c.knowledgeName||c.bindingType)===entry.component);
@@ -1548,7 +1560,7 @@ function labCreateCanvasRuntime(api){
     function own(node){created.push(node);return node;}
     try{
       root=own(api.createFrame());root.name='ChatToDesign · E4';root.fills=[];root.clipsContent=false;
-      const frame=target(d.frameId),width=Math.max(360,frame.width||800);
+      const frame=sourceCurrent(d),referenceStamp=labCanvasReference(frame),width=Math.max(360,frame.width||800);
       root.x=(frame.absoluteTransform?.[0]?.[2]??frame.x??0)+(frame.width||800)+64;root.y=frame.absoluteTransform?.[1]?.[2]??frame.y??0;
       api.currentPage.appendChild(root);
       const entries=[],groups=new Map(),cursors=new Map(),warnings=[];
@@ -1584,9 +1596,9 @@ function labCreateCanvasRuntime(api){
       reflow(form);
       const maxHeight=Math.max(...root.children.map(n=>n.height));root.resize((statusIndex+1)*(width+64)-64,maxHeight);
       sourceCurrent(d);
-      active={root,frameId:d.frameId,pageId:d.pageId,sourceStamp:d.sourceStamp,entries,limitations:[...warnings,'Подписи — отдельные редактируемые слои. Варианты выбраны по реальным ключам; options, required и условия показа не устанавливаются автоматически.','Альтернативные финальные статусы находятся на отдельных экранах.','Реестр описывает созданные подписи; произвольные внутренние ручные правки компонентов проверяются человеком.','Реестр и откат доступны до закрытия плагина.']};
+      active={root,frameId:d.frameId,pageId:d.pageId,sourceStamp:referenceStamp,entries,limitations:[...warnings,'Подписи — отдельные редактируемые слои. Варианты выбраны по реальным ключам; options, required и условия показа не устанавливаются автоматически.','Альтернативные финальные статусы находятся на отдельных экранах.','Реестр описывает созданные подписи; произвольные внутренние ручные правки компонентов проверяются человеком.','Реестр и откат доступны до закрытия плагина.']};
       active.writeStamp=labCanvasTree(root);draft=null;
-      return {rootId:root.id,created:true,appliedBindings:entriesToBind.map(e=>({id:e.id,component:e.component,...candidateSummary(d.candidates.get(input.bindings[e.id]))})),...audit()};
+      return {rootId:root.id,created:true,sourceFrame:{id:frame.id,name:frame.name,pageId:d.pageId,width:frame.width,height:frame.height},referenceUpdated:referenceStamp!==d.sourceStamp,appliedBindings:entriesToBind.map(e=>({id:e.id,component:e.component,...candidateSummary(d.candidates.get(input.bindings[e.id]))})),...audit()};
     }catch(error){for(const node of created.reverse())if(!node.removed)try{node.remove();}catch{}active=null;throw error;}
   }
   function pin(input){const a=snapshotCurrent(input.snapshotId,false);a.snapshot={...a.snapshot,pinned:true};return {snapshot:a.snapshot,rootId:a.root.id};}

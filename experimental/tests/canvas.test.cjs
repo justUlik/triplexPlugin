@@ -22,10 +22,10 @@ test('E4 creates semantic Islands and separate final screens while preserving th
   await assert.rejects(runtime.run('apply',{}),/Сначала|уже/);
   await runtime.run('rollback');assert.equal(root.removed,true);assert.equal(labCanvasTree(f.source),original);
 });
-test('E4 detects changed selection/page/source during imports and serializes concurrent commands',async()=>{
+test('E4 blocks a page change during imports and serializes concurrent commands',async()=>{
   const f=fixture(),{runtime,input}=await prepared(f);let release;
-  f.api.importComponentByKeyAsync=key=>new Promise(resolve=>{release=()=>{f.source.name='Edited';resolve(f.library.get(key));};});
-  const applying=runtime.run('apply',input);await assert.rejects(runtime.run('audit'),/уже выполняется/);release();await assert.rejects(applying,/изменились/);
+  f.api.importComponentByKeyAsync=key=>new Promise(resolve=>{release=()=>{f.api.currentPage=new f.Node('PAGE','Other');resolve(f.library.get(key));};});
+  const applying=runtime.run('apply',input);await assert.rejects(runtime.run('audit'),/уже выполняется/);release();await assert.rejects(applying,/другая страница/);
   assert.equal(f.page.children.length,1);
 });
 test('E4 removes every newly created node if rendering fails midway',async()=>{
@@ -139,7 +139,7 @@ test('E4 prepare, apply and E5 never read the source FRAME children',async()=>{
 });
 test('E4 version probe reads neither the canvas nor library APIs',async()=>{
   const api=new Proxy({},{get(){throw new Error('Probe must not access the document');}});
-  const info=await labCreateCanvasRuntime(api).run('version');assert.equal(info.runtimeRevision,'e4-auto-bindings-v6');assert.equal(info.scanScope,'libraries-only');
+  const info=await labCreateCanvasRuntime(api).run('version');assert.equal(info.runtimeRevision,'e4-fixed-target-v7');assert.equal(info.scanScope,'libraries-only');
 });
 
 test('E4 retains all selected large catalogs and pages the complete candidate index',async()=>{
@@ -248,4 +248,46 @@ test('E4 recognizes Input type metadata encoded in variant names',async()=>{
   f.plan.items.push({id:'quantity',parentId:'g2',component:'NumberField',label:'Количество',requirementIds:['r2']});
   f.api.getLibraryByKeyAsync=async key=>({componentList:(await base(key)).componentList.filter(c=>c.name!=='TextField').concat({key:'inputs',name:'Input',type:'COMPONENT_SET',variants:[{key:'text-input',name:'Type=Text, State=Default',type:'COMPONENT'},{key:'number-input',name:'Type=Number, State=Default',type:'COMPONENT'},{key:'bad-input',name:'Type=Number, State=Error',type:'COMPONENT'}]})});
   const {preview}=await prepared(f);assert.equal(preview.choices.find(e=>e.id==='name').selectedKey,'text-input');assert.equal(preview.choices.find(e=>e.id==='quantity').selectedKey,'number-input');
+});
+
+test('E4 keeps the frame saved in E1 after selection changes or is cleared',async()=>{
+  const f=fixture(),other=new f.Node('FRAME','Other frame');other.x=4000;f.page.appendChild(other);f.page.selection=[other];
+  const before=labCanvasTree(f.source),{runtime,input}=await prepared(f);f.page.selection=[];
+  const result=await runtime.run('apply',input),root=f.api.getNodeById(result.rootId);
+  assert.equal(result.sourceFrame.id,f.source.id);assert.equal(root.x,f.source.x+f.source.width+64);assert.notEqual(root.x,other.x+other.width+64);
+  assert.equal(labCanvasTree(f.source),before);assert.equal(other.children.length,0);
+});
+test('E4 uses current geometry and allows renaming, locking and moving the reference within its page',async()=>{
+  const f=fixture(),{runtime,input}=await prepared(f);
+  const parent=new f.Node('FRAME','Container');f.page.appendChild(parent);parent.appendChild(f.source);
+  f.source.name='Renamed';f.source.x=250;f.source.y=120;f.source.resize(900,500);f.source.locked=true;f.source.absoluteTransform=[[1,0,500],[0,1,200]];
+  const before=labCanvasTree(f.source),result=await runtime.run('apply',input),root=f.api.getNodeById(result.rootId);
+  assert.equal(result.referenceUpdated,true);assert.equal(result.sourceFrame.name,'Renamed');assert.equal(root.x,1464);assert.equal(root.y,200);assert.equal(root.children[0].width,900);assert.equal(labCanvasTree(f.source),before);
+});
+test('E4 preparation and application do not read live selection at all',async()=>{
+  const f=fixture();Object.defineProperty(f.page,'selection',{get(){throw new Error('Do not inspect live selection');}});
+  const {runtime,input}=await prepared(f);const result=await runtime.run('apply',input);assert.equal(result.created,true);assert.equal(result.sourceFrame.id,f.source.id);
+});
+test('E4 survives host-driven selection changes during import, font loading and creation',async()=>{
+  const f=fixture(),importComponent=f.api.importComponentByKeyAsync,createFrame=f.api.createFrame;
+  f.api.importComponentByKeyAsync=async key=>{const c=await importComponent(key);f.page.selection=[c];return c;};
+  f.api.loadFontAsync=async()=>{f.page.selection=[];};
+  f.api.createFrame=()=>{const n=createFrame();f.page.selection=[n];return n;};
+  const {runtime,input}=await prepared(f);const result=await runtime.run('apply',input);assert.equal(result.created,true);assert.equal(f.page.children.length,2);
+});
+test('E4 refuses a deleted saved frame instead of using a newly selected one',async()=>{
+  const f=fixture(),other=new f.Node('FRAME','Other'),importComponent=f.api.importComponentByKeyAsync;f.page.appendChild(other);
+  const {runtime,input}=await prepared(f);let first=true;
+  f.api.importComponentByKeyAsync=async key=>{const c=await importComponent(key);if(first){first=false;f.source.remove();f.page.selection=[other];}return c;};
+  await assert.rejects(runtime.run('apply',input),/FRAME не найден или удалён/);assert.deepEqual(f.page.children,[other]);assert.equal(other.children.length,0);
+});
+test('E4 can retry the same proposal after returning to its page',async()=>{
+  const f=fixture(),other=new f.Node('PAGE','Other page'),{runtime,input}=await prepared(f);let switchPage=true;
+  f.api.loadFontAsync=async()=>{if(switchPage){switchPage=false;f.api.currentPage=other;}};
+  await assert.rejects(runtime.run('apply',input),/Повторный подбор не нужен/);assert.equal(other.children.length,0);assert.equal(f.page.children.length,1);
+  f.api.currentPage=f.page;f.page.selection=[];assert.equal((await runtime.run('apply',input)).created,true);
+});
+test('E4 reports relocation to a different page and preserves existing content',async()=>{
+  const f=fixture(),other=new f.Node('PAGE','Other page'),{runtime,input}=await prepared(f);other.appendChild(f.source);
+  await assert.rejects(runtime.run('apply',input),/перемещён на другую страницу/);assert.deepEqual(other.children,[f.source]);assert.equal(f.page.children.length,0);
 });

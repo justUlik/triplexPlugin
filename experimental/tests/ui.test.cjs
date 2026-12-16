@@ -199,11 +199,12 @@ test('real main and built React UI complete E4→E5→E6→E5→E7 and block sta
   ui.setReply(req);await click(ui,'run2');input(ui.win,'review','Проверены все поля');await click(ui,'accept2');
   ui.setReply(f.plan);await click(ui,'run3');await click(ui,'accept3');
   ui.$('canvasLibraries').click();await until(()=>ui.$('canvasLibrary').querySelectorAll('input').length===3);
-  assert.match(ui.$('canvasRuntimeStatus').textContent,/main: e4-auto-bindings-v6/);
+  assert.match(ui.$('canvasRuntimeStatus').textContent,/main: e4-fixed-target-v7/);
   assert.equal(ui.$('prepare4').disabled,true);assert.equal(ui.$('canvasLibrary').querySelectorAll('input:checked').length,0);
   ui.$('canvasSelectAll').click();assert.equal(ui.$('canvasLibrary').querySelectorAll('input:checked').length,3);
   ui.$('canvasSelectNone').click();assert.equal(ui.$('prepare4').disabled,true);
   for(const checkbox of ui.$('canvasLibrary').querySelectorAll('input')){checkbox.checked=checkbox.value!=='icons';checkbox.dispatchEvent(new ui.win.Event('change',{bubbles:true}));}
+  f.page.selection=[]; // The frame saved in E1 remains the target after canvas focus changes.
   await click(ui,'prepare4');assert.equal(ui.$('bindings4').querySelectorAll('select').length,6);assert.equal(ui.$('apply4').disabled,false);
   assert.deepEqual(catalogReads,['fields','layout']);assert.match(ui.$('preview4').textContent,/Прочитано библиотек: 2/);
   assert.match(ui.$('bindings4').textContent,/fields \[fields\]/);assert.match(ui.$('bindings4').textContent,/layout \[layout\]/);

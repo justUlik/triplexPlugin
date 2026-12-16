@@ -13,7 +13,7 @@ function mountLabUI({document:doc=globalThis.document,window:win=globalThis.wind
   const bind=(id,event,handler)=>{const target=$(id),key='on'+event,previous=target[key];target[key]=handler;handlers.push(()=>{if(target[key]===handler)target[key]=previous;});};
   const state = {busy:false,accepted:Array(8).fill(false),valid:Array(8).fill(false),evidence:Array(8).fill(null),canvasPending:null,canvasDraft:null,mappingRows:[],canvasRevision:null,canvasLibraryLoaded:false,rootId:null,snapshot:null,frame:null,frameEvidence:null,frameRequest:null,records:[],pending:null,pendingLibrary:null,libraryRequest:null,libraryCount:0,sequence:0,recordSequence:0};
   const uiLibraryProtocol='libraries-v2';
-  const canvasRevision='e4-auto-bindings-v6';
+  const canvasRevision='e4-fixed-target-v7';
   let libraryTimer;
   let inspectionTimer;
   $('status0').textContent='Ещё не проверено.';
@@ -311,7 +311,7 @@ function mountLabUI({document:doc=globalThis.document,window:win=globalThis.wind
     canvasAction(4,'apply',input,result=>{
       state.rootId=result.rootId;state.accepted[4]=true;state.canvasDraft=null;state.valid[5]=true;
       state.evidence[4]={plan:state.evidence[3].validation.parsed,result};state.evidence[5]=result;
-      setSnapshot(result.snapshot);$('status4').textContent='Создан отдельный результат. Исходный FRAME сохранён.';$('status5').textContent='Прочитайте макет, ограничения и закрепите E5.';
+      setSnapshot(result.snapshot);$('status4').textContent='Создан отдельный результат рядом с FRAME «'+(result.sourceFrame?.name||state.frame.name||state.frame.id)+'». Исходный FRAME сохранён.'+(result.referenceUpdated?' Использованы его актуальные размеры и положение.':'');$('status5').textContent='Прочитайте макет, ограничения и закрепите E5.';
     });
   });
   bind('rollback4','click',()=>{
