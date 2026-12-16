@@ -2,7 +2,7 @@ const {test}=require('node:test');const assert=require('node:assert/strict');
 const {fixture}=require('./helpers/canvas.cjs');const {labCreateCanvasRuntime}=require('../main.js');
 const core=import('../core.mjs');
 async function input(){
-  const f=fixture(),runtime=labCreateCanvasRuntime(f.api),preview=await runtime.run('prepare',{plan:f.plan,frameId:f.source.id});
+  const f=fixture(),runtime=labCreateCanvasRuntime(f.api),preview=await runtime.run('prepare',{plan:f.plan,frameId:f.source.id,libraryKeys:['lib']});
   const applied=await runtime.run('apply',{draftId:preview.draftId,bindings:Object.fromEntries(preview.choices.map(c=>[c.component,c.selectedKey]))});
   const pin=await runtime.run('pin',{snapshotId:applied.snapshot.snapshotId});
   return {runtime,plan:f.plan,snapshot:pin.snapshot,requirements:['Получатель','Адрес доставки','Результат отправки'].map((text,i)=>({id:'r'+(i+1),kind:'field',text,sourceRefs:['brief']}))};

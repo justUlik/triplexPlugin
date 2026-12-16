@@ -11,8 +11,9 @@ function mountLabUI({document:doc=globalThis.document,window:win=globalThis.wind
   const schedule=(callback,delay)=>{const id=setTimeout(()=>{timers.delete(id);if(!disposed)callback();},delay);timers.add(id);return id;};
   const cancelTimer=id=>{clearTimeout(id);timers.delete(id);};
   const bind=(id,event,handler)=>{const target=$(id),key='on'+event,previous=target[key];target[key]=handler;handlers.push(()=>{if(target[key]===handler)target[key]=previous;});};
-  const state = {busy:false,accepted:Array(8).fill(false),valid:Array(8).fill(false),evidence:Array(8).fill(null),canvasPending:null,canvasDraft:null,rootId:null,snapshot:null,frame:null,frameEvidence:null,frameRequest:null,records:[],pending:null,pendingLibrary:null,libraryRequest:null,libraryCount:0,sequence:0,recordSequence:0};
+  const state = {busy:false,accepted:Array(8).fill(false),valid:Array(8).fill(false),evidence:Array(8).fill(null),canvasPending:null,canvasDraft:null,canvasRevision:null,canvasLibraryLoaded:false,rootId:null,snapshot:null,frame:null,frameEvidence:null,frameRequest:null,records:[],pending:null,pendingLibrary:null,libraryRequest:null,libraryCount:0,sequence:0,recordSequence:0};
   const uiLibraryProtocol='libraries-v2';
+  const canvasRevision='e4-explicit-libs-v4';
   let libraryTimer;
   let inspectionTimer;
   $('status0').textContent='Ещё не проверено.';
@@ -24,6 +25,9 @@ function mountLabUI({document:doc=globalThis.document,window:win=globalThis.wind
   $('status2').textContent='Опишите задачу и проверьте E0. FRAME понадобится для E3.';
   $('status3').textContent='Сначала подтвердите требования E2.';
   for(let i=4;i<8;i++)$('status'+i).textContent='Сначала завершите предыдущий шаг.';
+  $('canvasRuntimeStatus').textContent='UI: '+canvasRevision+' · main: ещё не проверен.';
+  $('canvasLibraryStatus').textContent='Загрузите список и отметьте нужные библиотеки галочками.';
+  $('canvasLibrary').replaceChildren();$('bindings4').replaceChildren();
   $('notice').textContent='';$('promptTitle').textContent='Prompt';
   const show = (message,error=false) => { $('notice').textContent=message;$('notice').className=error?'error':''; };
   function controls() {
@@ -36,7 +40,10 @@ function mountLabUI({document:doc=globalThis.document,window:win=globalThis.wind
     for (let i=0;i<4;i++) $('accept'+i).disabled=state.busy||!state.valid[i]||state.accepted[i]||(i===2?!state.accepted[0]:i>0&&!state.accepted[i-1]);
     $('export').disabled=state.busy||!state.records.length;
     for(const id of ['canvasLibraries','canvasLibrary','review5','revisionText','revisionTarget'])$(id).disabled=state.busy;
-    $('prepare4').disabled=state.busy||!state.accepted[3]||Boolean(state.rootId);
+    $('canvasLibraries').disabled=state.busy||Boolean(state.libraryRequest);
+    for(const checkbox of $('canvasLibrary').querySelectorAll?.('input')||[])checkbox.disabled=state.busy||Boolean(state.libraryRequest);
+    $('canvasSelectAll').disabled=$('canvasSelectNone').disabled=state.busy||Boolean(state.libraryRequest)||!state.canvasLibraryLoaded||!state.libraryCount;
+    $('prepare4').disabled=state.busy||Boolean(state.libraryRequest)||!state.accepted[3]||Boolean(state.rootId)||state.canvasRevision!==canvasRevision||!state.canvasLibraryLoaded||!canvasLibraryKeys().length;
     const selects=$('bindings4').querySelectorAll?.('select')||[];
     for(const select of selects)select.disabled=state.busy;
     $('apply4').disabled=state.busy||!state.accepted[3]||!state.canvasDraft||Boolean(state.rootId)||!selects.length||[...selects].some(s=>!s.value);
@@ -63,8 +70,15 @@ function mountLabUI({document:doc=globalThis.document,window:win=globalThis.wind
   }
   function invalidateCatalog(){if(!state.frame){state.valid[1]=false;state.accepted[1]=false;state.evidence[1]=null;}controls();}
   function canvasLibraryKeys(){
-    const select=$('canvasLibrary');
-    return [...(select.selectedOptions||[{value:select.value}])].map(o=>o.value).filter(Boolean).sort();
+    return [...($('canvasLibrary').querySelectorAll?.('input[type="checkbox"]:checked')||[])].map(o=>o.value).sort();
+  }
+  function canvasLibrariesChanged(){
+    if(disposed||state.busy)return;
+    state.canvasDraft=null;$('bindings4').replaceChildren();
+    const count=canvasLibraryKeys().length;
+    $('canvasLibraryStatus').textContent='Отмечено библиотек: '+count+(count?'. Будут прочитаны только они.':'. Выберите хотя бы одну.');
+    $('status4').textContent='После выбора библиотек подготовьте сопоставление заново.';
+    controls();
   }
   function libraryOptions(items) {
     const current=$('library').value||'';
@@ -73,9 +87,16 @@ function mountLabUI({document:doc=globalThis.document,window:win=globalThis.wind
     const counts=new Map();for(const name of choices.values())counts.set(name,(counts.get(name)||0)+1);
     const auto=doc.createElement('option');auto.value='';auto.textContent=choices.size?'Определить автоматически':'Pixso вернул пустой список';
     const canvasCurrent=canvasLibraryKeys();
-    const canvasOptions=[];for(const [key,name] of choices){const option=doc.createElement('option');option.value=key;option.textContent=counts.get(name)>1?name+' ('+key+')':name;option.selected=canvasCurrent.includes(key);canvasOptions.push(option);}
+    const canvasOptions=[];
+    for(const [key,name] of choices){
+      const label=doc.createElement('label'),checkbox=doc.createElement('input'),caption=doc.createElement('span');
+      checkbox.type='checkbox';checkbox.value=key;checkbox.checked=canvasCurrent.includes(key);
+      caption.textContent=name+' ['+key+']';label.appendChild(checkbox);label.appendChild(caption);canvasOptions.push(label);
+    }
     $('canvasLibrary').replaceChildren(...canvasOptions);
+    state.canvasLibraryLoaded=true;
     if(JSON.stringify(canvasCurrent)!==JSON.stringify(canvasLibraryKeys())){state.canvasDraft=null;$('bindings4').replaceChildren();}
+    $('canvasLibraryStatus').textContent=choices.size?'Получено библиотек: '+choices.size+'. Отметьте нужные галочками.':'Pixso вернул пустой список библиотек.';
     const options=[auto];
     for(const [key,name] of choices){const option=doc.createElement('option');option.value=key;option.textContent=counts.get(name)>1?name+' ('+key+')':name;options.push(option);}
     $('library').replaceChildren(...options);$('library').value=choices.has(current)?current:'';
@@ -97,12 +118,13 @@ function mountLabUI({document:doc=globalThis.document,window:win=globalThis.wind
   }
   function requestLibraries(){
     if(disposed||state.busy||state.libraryRequest)return;
-    invalidateCatalog();const requestId='libraries-'+mountId+'-'+(++state.sequence);state.libraryRequest=requestId;
+    invalidateCatalog();state.canvasLibraryLoaded=false;const requestId='libraries-'+mountId+'-'+(++state.sequence);state.libraryRequest=requestId;
     if(!state.accepted[0])$('status1').textContent='Список библиотек можно проверить отдельно. Для чтения фрейма сначала примите E0.';
+    $('canvasLibraryStatus').textContent='Получаю список библиотек из Pixso…';
     $('libraryStatus').textContent='Запрашиваю список библиотек у main.js…';$('libraryStatus').className='';controls();
     libraryTimer=schedule(()=>{
       if(state.libraryRequest!==requestId)return;state.libraryRequest=null;
-      $('libraryStatus').textContent='main.js не ответил на запрос списка за 10 секунд. UI: '+uiLibraryProtocol+'. Проверьте, что загружены main.js и интерфейс из одной сборки.';$('libraryStatus').className='error';controls();
+      $('libraryStatus').textContent='main.js не ответил на запрос списка за 10 секунд. UI: '+uiLibraryProtocol+'. Проверьте, что загружены main.js и интерфейс из одной сборки.';$('canvasLibraryStatus').textContent=$('libraryStatus').textContent;$('libraryStatus').className='error';controls();
     },10000);
     win.parent.postMessage({pluginMessage:{type:'labListLibraries',requestId}},'*');
   }
@@ -209,7 +231,7 @@ function mountLabUI({document:doc=globalThis.document,window:win=globalThis.wind
       select.value=row.selectedKey;select.onchange=()=>controls();label.appendChild(select);return label;
     });
     $('bindings4').replaceChildren(...rows);
-    $('preview4').textContent=['Прочитано библиотек: '+(data.catalogs?.length||0)+'. Узлов выбранного FRAME: '+(data.scannedNodes??'не передано')+'.',...(data.catalogs||[]).map(l=>l.name+': '+l.componentCount+' компонентов'),...data.warnings,...data.limitations].join('\n');
+    $('preview4').textContent=['Прочитано библиотек: '+(data.catalogs?.length||0)+'. Дерево страницы и исходного FRAME не читается.',...(data.catalogs||[]).map(l=>l.name+': '+l.componentCount+' компонентов'),...data.warnings,...data.limitations].join('\n');
   }
   function bindings(){
     const out={};for(const select of $('bindings4').querySelectorAll('select'))out[select.dataset.component]=select.value;return out;
@@ -224,10 +246,25 @@ function mountLabUI({document:doc=globalThis.document,window:win=globalThis.wind
     }catch(error){if(disposed)return;record({stage:'E'+stage,source:'pixso-'+command,error:error.message});$('status'+stage).textContent=error.message;show(error.message,true);}
     finally{if(!disposed){state.busy=false;controls();}}
   }
-  bind('canvasLibraries','click',requestLibraries);
-  bind('canvasLibrary','change',()=>{state.canvasDraft=null;$('bindings4').replaceChildren();$('status4').textContent='Библиотеки изменены. Подготовьте сопоставление заново.';controls();});
+  bind('canvasLibraries','click',async()=>{
+    if(disposed||state.busy||state.libraryRequest)return;
+    state.busy=true;state.canvasRevision=null;state.canvasLibraryLoaded=false;state.canvasDraft=null;$('bindings4').replaceChildren();controls();
+    $('canvasRuntimeStatus').textContent='UI: '+canvasRevision+' · проверяю main.js…';
+    let ready=false;
+    try{
+      const info=await canvas('version');if(disposed)return;
+      if(info?.runtimeRevision!==canvasRevision||info.scanScope!=='libraries-only')throw new Error('Pixso использует другую версию main.js. Перезапустите npm run devb и закройте/откройте плагин.');
+      state.canvasRevision=info.runtimeRevision;ready=true;
+      $('canvasRuntimeStatus').textContent='UI: '+canvasRevision+' · main: '+info.runtimeRevision+'.';
+    }catch(error){if(disposed)return;$('canvasRuntimeStatus').textContent='UI: '+canvasRevision+' · main: версия не подтверждена.';$('status4').textContent=error.message;show(error.message,true);}
+    finally{if(!disposed){state.busy=false;controls();}}
+    if(ready&&!disposed)requestLibraries();
+  });
+  bind('canvasLibrary','change',canvasLibrariesChanged);
+  bind('canvasSelectAll','click',()=>{if(disposed||state.busy||!state.canvasLibraryLoaded)return;for(const checkbox of $('canvasLibrary').querySelectorAll('input'))checkbox.checked=true;canvasLibrariesChanged();});
+  bind('canvasSelectNone','click',()=>{if(disposed||state.busy)return;for(const checkbox of $('canvasLibrary').querySelectorAll('input'))checkbox.checked=false;canvasLibrariesChanged();});
   bind('prepare4','click',()=>{
-    if(!state.accepted[3]||state.rootId)return;
+    if(!state.accepted[3]||state.rootId||state.canvasRevision!==canvasRevision||!state.canvasLibraryLoaded||!canvasLibraryKeys().length)return;
     state.canvasDraft=null;$('bindings4').replaceChildren();
     canvasAction(4,'prepare',{plan:state.evidence[3].validation.parsed,frameId:state.frame.id,libraryKeys:canvasLibraryKeys()},result=>{state.canvasDraft=result;mappingPreview(result);$('status4').textContent='Проверьте каждое сопоставление и ограничения перед применением.';});
   });
@@ -314,7 +351,8 @@ function mountLabUI({document:doc=globalThis.document,window:win=globalThis.wind
     if(typeof data==='string'){try{data=JSON.parse(data);}catch{return;}}
     if(data?.type==='labCanvasResult'&&state.canvasPending&&data.requestId===state.canvasPending.requestId){
       const pending=state.canvasPending;state.canvasPending=null;cancelTimer(pending.timer);
-      if(data.command!==pending.command)pending.reject(new Error('Pixso вернул ответ другой операции.'));
+      if(data.runtimeRevision!==canvasRevision){state.canvasRevision=null;$('canvasRuntimeStatus').textContent='UI: '+canvasRevision+' · main: '+(data.runtimeRevision||'старая версия, номер не передан')+'.';pending.reject(new Error('Версии E4 не совпадают. Pixso использует другой main.js: перезапустите npm run devb и закройте/откройте плагин.'));}
+      else if(data.command!==pending.command)pending.reject(new Error('Pixso вернул ответ другой операции.'));
       else if(data.error)pending.reject(new Error(data.error));else pending.resolve(data.result);
       return;
     }
@@ -327,7 +365,7 @@ function mountLabUI({document:doc=globalThis.document,window:win=globalThis.wind
     if(data?.type==='labLibraries'&&state.libraryRequest&&data.requestId===state.libraryRequest){
       cancelTimer(libraryTimer);state.libraryRequest=null;
       const items=libraryData(data);
-      if(data.error||!items){$('libraryStatus').textContent=data.error||'Ответ main.js не содержит списка библиотек. UI: '+uiLibraryProtocol+'; main: '+(data.runtimeRevision||'версия не передана')+'.';$('libraryStatus').className='error';}
+      if(data.error||!items){$('canvasLibraryStatus').textContent=data.error||'Ответ main.js не содержит списка библиотек.';$('libraryStatus').textContent=data.error||'Ответ main.js не содержит списка библиотек. UI: '+uiLibraryProtocol+'; main: '+(data.runtimeRevision||'версия не передана')+'.';$('libraryStatus').className='error';}
       else libraryLoaded(items,data.runtimeRevision,data.libraryDiagnostics);
       record({stage:'E1',source:'pixso-libraries',runtimeRevision:data.runtimeRevision,libraries:items,libraryDiagnostics:data.libraryDiagnostics,error:data.error||(!items?'Ответ без списка библиотек':undefined)});controls();return;
     }

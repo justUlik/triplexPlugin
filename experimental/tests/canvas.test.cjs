@@ -1,13 +1,13 @@
 const {test}=require('node:test');const assert=require('node:assert/strict');
 const {fixture}=require('./helpers/canvas.cjs');
 const {labCreateCanvasRuntime,labCanvasTree}=require('../main.js');
-async function prepared(f){const runtime=labCreateCanvasRuntime(f.api),preview=await runtime.run('prepare',{plan:f.plan,frameId:f.source.id});const input={draftId:preview.draftId,bindings:Object.fromEntries(preview.choices.map(c=>[c.component,c.selectedKey]))};return {runtime,preview,input};}
+async function prepared(f,libraryKeys=['lib']){const runtime=labCreateCanvasRuntime(f.api),preview=await runtime.run('prepare',{plan:f.plan,frameId:f.source.id,libraryKeys});const input={draftId:preview.draftId,bindings:Object.fromEntries(preview.choices.map(c=>[c.component,c.selectedKey]))};return {runtime,preview,input};}
 async function applied(f=fixture()){const p=await prepared(f);const result=await p.runtime.run('apply',p.input);return {...p,f,result};}
 test('E4 preview reads real candidates without importing or writing; ambiguity remains explicit',async()=>{
   const f=fixture(),before=labCanvasTree(f.page),p=await prepared(f);
   assert.equal(labCanvasTree(f.page),before);assert.equal(f.imports.length,0);assert.equal(p.preview.choices.length,3);
-  const duplicate=new f.Node('COMPONENT','TextField');duplicate.key='other';f.source.appendChild(duplicate);
-  const again=await p.runtime.run('prepare',{plan:f.plan,frameId:f.source.id});assert.equal(again.choices.find(c=>c.component==='TextField').selectedKey,'');
+  const read=f.api.getLibraryByKeyAsync;f.api.getLibraryByKeyAsync=async key=>{const data=await read(key);return {componentList:[...data.componentList,{key:'other',name:'TextField',type:'COMPONENT'}]};};
+  const again=await p.runtime.run('prepare',{plan:f.plan,frameId:f.source.id,libraryKeys:['lib']});assert.equal(again.choices.find(c=>c.component==='TextField').selectedKey,'');
   await assert.rejects(p.runtime.run('apply',p.input),/Сначала/);
   await assert.rejects(p.runtime.run('apply',{draftId:again.draftId,bindings:{}}),/Выберите/);
 });
@@ -18,7 +18,7 @@ test('E4 creates semantic Islands and separate final screens while preserving th
   const form=root.children[0];assert.equal(form.children.length,2);assert.ok(form.children[1].y>=form.children[0].y+form.children[0].height);
   assert.equal(result.snapshot.elements.filter(e=>e.component==='Island').length,2);
   assert.equal(root.children[1].children.filter(n=>n.type==='INSTANCE').length,1);
-  assert.equal(result.snapshot.pinned,false);assert.equal(result.checks.sourcePreserved,true);
+  assert.equal(result.snapshot.pinned,false);assert.equal(result.checks.sourceReferenceUnchanged,true);
   await assert.rejects(runtime.run('apply',{}),/Сначала|уже/);
   await runtime.run('rollback');assert.equal(root.removed,true);assert.equal(labCanvasTree(f.source),original);
 });
@@ -68,13 +68,12 @@ test('E4 refuses cycles, forged keys, deleted parents and invalid rules before a
   }
 });
 
-test('E4 can use local components even when library APIs fail, but an explicit library never silently falls back',async()=>{
-  const f=fixture();for(const c of f.library.values())f.source.appendChild(c);
-  f.api.getLibraryListAsync=async()=>{throw new Error('Unavailable');};
-  const {runtime,preview,input}=await prepared(f);assert.match(preview.warnings.join(' '),/выбранного FRAME/);
-  input.bindings=Object.fromEntries(preview.choices.map(c=>[c.component,c.candidates.find(v=>v.knowledgeName===c.component).key]));
-  const result=await runtime.run('apply',input);assert.equal(result.created,true);assert.equal(f.imports.length,0);
-  await runtime.run('rollback');await assert.rejects(runtime.run('prepare',{plan:f.plan,frameId:f.source.id,libraryKey:'explicit'}),/Unavailable/);
+test('E4 requires explicit library selection before catalog reads and never silently falls back',async()=>{
+  const f=fixture(),runtime=labCreateCanvasRuntime(f.api);let reads=0;
+  f.api.getLibraryListAsync=async()=>{reads++;throw new Error('Unavailable');};
+  for(const libraryKeys of [undefined,[]])await assert.rejects(runtime.run('prepare',{plan:f.plan,frameId:f.source.id,libraryKeys}),/отметьте/);
+  assert.equal(reads,0);
+  await assert.rejects(runtime.run('prepare',{plan:f.plan,frameId:f.source.id,libraryKeys:['lib']}),/Unavailable/);
 });
 test('E5/E6 require explicit snapshot IDs and manual alignment changes prevent rollback',async()=>{
   const {f,runtime,result}=await applied();
@@ -101,7 +100,7 @@ test('E4 aggregates several libraries and applies components from different cata
   f.api.getLibraryListAsync=async()=>[{key:'fields',name:'Fields',subscribed:true},{key:'layout',name:'Layout',subscribed:true},{key:'statuses',name:'Statuses',subscribed:true}];
   const catalogs={fields:['TextField-key'],layout:['Island-key'],statuses:['StatusTracker-key']};
   f.api.getLibraryByKeyAsync=async key=>{reads.push(key);return {componentList:catalogs[key].map(k=>({key:k,name:f.library.get(k).name,type:'COMPONENT'}))};};
-  const {runtime,preview,input}=await prepared(f);
+  const {runtime,preview,input}=await prepared(f,['fields','layout','statuses']);
   assert.deepEqual(reads,['fields','layout','statuses']);assert.equal(preview.catalogs.length,3);
   assert.equal(preview.choices.find(c=>c.component==='TextField').candidates[0].libraries[0].name,'Fields');
   const result=await runtime.run('apply',input);assert.equal(result.created,true);assert.ok(f.imports.includes('Island-key'));assert.ok(f.imports.includes('StatusTracker-key'));
@@ -112,7 +111,7 @@ test('E4 can explicitly select multiple libraries, validates keys and keeps dupl
   f.api.getLibraryByKeyAsync=async key=>{reads.push(key);return {componentList:key==='layout'?[{key:'Island-key',name:'Island',type:'COMPONENT'}]:[{key:key==='fields'?'TextField-key':'another-field',name:'TextField',type:'COMPONENT'}]};};
   const runtime=labCreateCanvasRuntime(f.api);
   const selected=await runtime.run('prepare',{plan:f.plan,frameId:f.source.id,libraryKeys:['fields','layout']});assert.deepEqual(reads,['fields','layout']);assert.equal(selected.choices.find(c=>c.component==='TextField').selectedKey,'TextField-key');
-  const all=await runtime.run('prepare',{plan:f.plan,frameId:f.source.id,libraryKeys:[]});assert.equal(all.choices.find(c=>c.component==='TextField').selectedKey,'');
+  const all=await runtime.run('prepare',{plan:f.plan,frameId:f.source.id,libraryKeys:['fields','layout','duplicate']});assert.equal(all.choices.find(c=>c.component==='TextField').selectedKey,'');
   for(const libraryKeys of [['missing'],['fields','fields'],'fields'])await assert.rejects(runtime.run('prepare',{plan:f.plan,frameId:f.source.id,libraryKeys}),/библиотек/);
 });
 test('E4 ignores unrelated large page branches and does not enumerate their descendants',async()=>{
@@ -120,14 +119,25 @@ test('E4 ignores unrelated large page branches and does not enumerate their desc
   const unrelated=new f.Node('FRAME','Unrelated');f.page.appendChild(unrelated);
   Object.defineProperty(unrelated,'children',{get(){throw new Error('Must never inspect unrelated children');}});
   for(let i=0;i<6000;i++)f.page.appendChild(new f.Node('TEXT','Other node'));
-  const {preview}=await prepared(f);assert.equal(preview.scanScope,'selected-frame');assert.equal(preview.scannedNodes,1);assert.equal(preview.choices.find(c=>c.component==='TextField').selectedKey,'TextField-key');
+  const {preview}=await prepared(f);assert.equal(preview.scanScope,'libraries-only');assert.equal(preview.scannedNodes,0);assert.equal(preview.choices.find(c=>c.component==='TextField').selectedKey,'TextField-key');
 });
-test('E4 keeps healthy catalogs when another is unavailable and requires manual confirmation',async()=>{
-  const f=fixture(),catalog=f.api.getLibraryByKeyAsync;
+test('E4 reads only marked catalogs and blocks a failed marked catalog',async()=>{
+  const f=fixture(),catalog=f.api.getLibraryByKeyAsync,reads=[];
   f.api.getLibraryListAsync=async()=>[{key:'good',name:'Components',subscribed:true},{key:'broken',name:'Broken',subscribed:true}];
-  f.api.getLibraryByKeyAsync=async key=>{if(key==='broken')throw new Error('Denied');return catalog(key);};
-  const {runtime,preview}=await prepared(f);assert.equal(preview.catalogs.length,1);assert.match(preview.warnings.join(' '),/Broken/);assert.ok(preview.choices.every(c=>c.selectedKey===''));
-  const bindings=Object.fromEntries(preview.choices.map(c=>[c.component,c.candidates.find(v=>v.knowledgeName===c.component).key]));
-  assert.equal((await runtime.run('apply',{draftId:preview.draftId,bindings})).created,true);
-  await runtime.run('rollback');await assert.rejects(runtime.run('prepare',{plan:f.plan,frameId:f.source.id,libraryKeys:['good','broken']}),/Broken/);
+  f.api.getLibraryByKeyAsync=async key=>{reads.push(key);if(key==='broken')throw new Error('Denied');return catalog(key);};
+  const {runtime,preview,input}=await prepared(f,['good']);assert.equal(preview.catalogs.length,1);assert.deepEqual(reads,['good']);
+  assert.equal((await runtime.run('apply',input)).created,true);await runtime.run('rollback');
+  await assert.rejects(runtime.run('prepare',{plan:f.plan,frameId:f.source.id,libraryKeys:['good','broken']}),/Broken/);
+});
+test('E4 prepare, apply and E5 never read the source FRAME children',async()=>{
+  const f=fixture();
+  Object.defineProperty(f.source,'children',{get(){throw new Error('Must never inspect source children');}});
+  const {runtime,preview,input}=await prepared(f);assert.equal(preview.scannedNodes,0);
+  const result=await runtime.run('apply',input);assert.equal(result.checks.sourceReferenceUnchanged,true);
+  const audit=await runtime.run('audit');assert.equal(audit.checks.sourceReferenceUnchanged,true);
+  await runtime.run('pin',{snapshotId:audit.snapshot.snapshotId});await runtime.run('rollback');
+});
+test('E4 version probe reads neither the canvas nor library APIs',async()=>{
+  const api=new Proxy({},{get(){throw new Error('Probe must not access the document');}});
+  const info=await labCreateCanvasRuntime(api).run('version');assert.equal(info.runtimeRevision,'e4-explicit-libs-v4');assert.equal(info.scanScope,'libraries-only');
 });

@@ -1319,6 +1319,11 @@ function labCanvasTree(node){
   if(result.length>1000000)throw new Error('Снимок холста превышает 1 МБ.');
   return result;
 }
+const labCanvasProtocol='e4-explicit-libs-v4';
+function labCanvasReference(node){
+  // E4 uses the FRAME as a position/size reference, never as a tree to inspect.
+  return JSON.stringify({id:node.id,type:node.type,name:node.name,parentId:node.parent?.id,removed:node.removed,locked:node.locked,x:node.x,y:node.y,width:node.width,height:node.height,absoluteTransform:node.absoluteTransform});
+}
 function labCreateCanvasRuntime(api){
   let busy=false,sequence=0,draft=null,active=null;
   const session=Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
@@ -1326,7 +1331,7 @@ function labCreateCanvasRuntime(api){
   const find=id=>api.getNodeById(id);
   function target(id){const n=find(id);if(!n||n.type!=='FRAME'||n.removed||n.locked)throw new Error('Целевой FRAME недоступен или заблокирован.');return n;}
   function sourceCurrent(d){
-    if(api.currentPage.id!==d.pageId||api.currentPage.selection.length!==1||api.currentPage.selection[0].id!==d.frameId||labCanvasTree(target(d.frameId))!==d.sourceStamp)throw new Error('Исходный FRAME, страница или выделение изменились. Подготовьте E4 заново.');
+    if(api.currentPage.id!==d.pageId||api.currentPage.selection.length!==1||api.currentPage.selection[0].id!==d.frameId||labCanvasReference(target(d.frameId))!==d.sourceStamp)throw new Error('Исходный FRAME, страница или выделение изменились. Подготовьте E4 заново.');
   }
   function activeCurrent(snapshotId,requirePinned=true){
     if(!active||active.root.removed||active.root.parent?.id!==active.pageId||api.currentPage.id!==active.pageId)throw new Error('Результат E4 недоступен на текущей странице.');
@@ -1346,60 +1351,40 @@ function labCreateCanvasRuntime(api){
     a.hasManualChanges=Boolean(a.hasManualChanges||manualChanges);
     a.snapshot={snapshotId:uid('snapshot'),rootId:a.root.id,pinned:false,elements,limitations:[...a.limitations]};
     a.snapshotStamp=stamp;
-    return {snapshot:a.snapshot,manualChanges,rootId:a.root.id,checks:{elementsPresent:true,treeReadable:true,sourcePreserved:find(a.frameId)&&labCanvasTree(find(a.frameId))===a.sourceStamp},warnings:a.limitations};
+    return {snapshot:a.snapshot,manualChanges,rootId:a.root.id,checks:{elementsPresent:true,treeReadable:true,sourceReferenceUnchanged:Boolean(find(a.frameId)&&labCanvasReference(find(a.frameId))===a.sourceStamp)},warnings:a.limitations};
   }
   async function prepare(input){
     draft=null;
     labValidateCanvasPlan(input.plan);
     const frame=target(input.frameId),page=api.currentPage;
     if(page.selection.length!==1||page.selection[0].id!==frame.id)throw new Error('Для E4 выделите исходный FRAME.');
-    const d={id:uid('draft'),frameId:frame.id,pageId:page.id,sourceStamp:labCanvasTree(frame),plan:JSON.parse(JSON.stringify(input.plan)),components:new Map()};
-    const candidates=new Map(),add=(component,source,knowledgeName,name=component.name,library=null)=>{
-      if(!component?.key)return;
-      if(!candidates.has(component.key))candidates.set(component.key,{key:component.key,label:name||component.key,source,knowledgeName,libraries:[]});
-      const candidate=candidates.get(component.key);
-      if(!candidate.knowledgeName&&knowledgeName)candidate.knowledgeName=knowledgeName;
-      if(library&&!candidate.libraries.some(l=>l.key===library.key))candidate.libraries.push({key:library.key,name:library.name});
-      if(source==='local')d.components.set(component.key,component);
-    };
-    let scanned=0;
-    function scan(n,depth=0){
-      if(depth>100||++scanned>5000)throw new Error('Выбранный FRAME превышает лимит E4: 5000 узлов/100 уровней. Выберите меньший FRAME.');
-      if(n.type==='COMPONENT')add(n,'local',labKnowledge(n.name)?.name||labKnowledge(n.parent?.name)?.name);
-      if(n.type==='INSTANCE'&&n.mainComponent)add(n.mainComponent,'local',labKnowledge(n.mainComponent.name)?.name||labKnowledge(n.mainComponent.parent?.name)?.name);
-      for(const child of n.children||[])scan(child,depth+1);
-    }
-    // Unrelated page branches may contain thousands of nodes. They are not E4 inputs.
-    scan(frame);
     const requested=input.libraryKeys===undefined?(input.libraryKey===undefined?[]:[input.libraryKey]):input.libraryKeys;
-    if(!Array.isArray(requested)||requested.length>256||requested.some(k=>typeof k!=='string'||!k.trim())||new Set(requested).size!==requested.length||input.libraryKeys!==undefined&&input.libraryKey!==undefined)throw new Error('Передайте список различных ключей библиотек E4.');
-    const warnings=[],catalogs=[];let catalogsIncomplete=false;
-    try{
-      if(typeof api.getLibraryListAsync!=='function'||typeof api.getLibraryByKeyAsync!=='function')throw new Error('API библиотеки недоступен.');
-      const libraries=await labLibraries(api);
-      if(requested.some(key=>!libraries.some(l=>l.key===key)))throw new Error('Одна из выбранных библиотек больше не подключена.');
-      const selected=requested.length?libraries.filter(l=>requested.includes(l.key)):libraries;
-      for(const lib of selected){
-        try{
-          const data=await api.getLibraryByKeyAsync(lib.key);
-          if(data?.componentList!==undefined&&!Array.isArray(data.componentList))throw new Error('Некорректный каталог компонентов.');
-          const components=labCatalog(data?.componentList,lib.key).filter(c=>c.type!=='COMPONENT_SET');
-          for(const c of components)add(c,'library',c.knowledgeName,c.name,lib);
-          catalogs.push({key:lib.key,name:lib.name,componentCount:components.length});
-          if(!components.length)warnings.push('Библиотека «'+lib.name+'» не содержит доступных компонентов.');
-        }catch(error){
-          if(requested.length)throw new Error('Не удалось прочитать библиотеку «'+lib.name+'»: '+error.message);
-          catalogsIncomplete=true;warnings.push('Библиотека «'+lib.name+'» недоступна: '+error.message+'. Остальные каталоги прочитаны отдельно; проверьте сопоставления вручную.');
+    if(!Array.isArray(requested)||!requested.length||requested.length>256||requested.some(k=>typeof k!=='string'||!k.trim())||new Set(requested).size!==requested.length||input.libraryKeys!==undefined&&input.libraryKey!==undefined)throw new Error('Сначала отметьте нужные библиотеки в E4. Без явного выбора каталоги не читаются.');
+    const d={id:uid('draft'),frameId:frame.id,pageId:page.id,sourceStamp:labCanvasReference(frame),plan:JSON.parse(JSON.stringify(input.plan))};
+    const candidates=new Map(),warnings=[],catalogs=[];
+    if(typeof api.getLibraryByKeyAsync!=='function')throw new Error('API библиотеки недоступен.');
+    const libraries=await labLibraries(api);
+    if(requested.some(key=>!libraries.some(l=>l.key===key)))throw new Error('Одна из выбранных библиотек больше не подключена.');
+    for(const lib of libraries.filter(l=>requested.includes(l.key))){
+      try{
+        const data=await api.getLibraryByKeyAsync(lib.key);
+        if(!Array.isArray(data?.componentList))throw new Error('Некорректный каталог компонентов.');
+        const components=labCatalog(data.componentList,lib.key).filter(c=>c.type!=='COMPONENT_SET');
+        for(const c of components){
+          if(!candidates.has(c.key))candidates.set(c.key,{key:c.key,label:c.name||c.key,source:'library',knowledgeName:c.knowledgeName,libraries:[]});
+          candidates.get(c.key).libraries.push({key:lib.key,name:lib.name});
         }
-        sourceCurrent(d);
-      }
-    }catch(error){if(requested.length)throw error;catalogsIncomplete=true;warnings.push('Не удалось получить все каталоги; доступны прочитанные компоненты и экземпляры выбранного FRAME: '+error.message);}
+        catalogs.push({key:lib.key,name:lib.name,componentCount:components.length});
+        if(!components.length)warnings.push('Библиотека «'+lib.name+'» не содержит доступных компонентов.');
+      }catch(error){throw new Error('Не удалось прочитать выбранную библиотеку «'+lib.name+'»: '+error.message);}
+      sourceCurrent(d);
+    }
     sourceCurrent(d);
     const types=[...new Set([...d.plan.groups.filter(g=>g.component).map(g=>g.component),...d.plan.items.map(i=>i.component)])];
     d.candidates=candidates;draft=d;
-    const choices=types.map(component=>{const exact=[...candidates.values()].filter(c=>c.knowledgeName===component);return {component,selectedKey:exact.length===1&&!catalogsIncomplete?exact[0].key:'',candidates:[...candidates.values()].filter(c=>!c.knowledgeName||c.knowledgeName===component).map(({key,label,source,knowledgeName,libraries})=>({key,label,source,knowledgeName,libraries})).sort((a,b)=>Number(b.knowledgeName===component)-Number(a.knowledgeName===component))};});
+    const choices=types.map(component=>{const exact=[...candidates.values()].filter(c=>c.knowledgeName===component);return {component,selectedKey:exact.length===1?exact[0].key:'',candidates:[...candidates.values()].filter(c=>!c.knowledgeName||c.knowledgeName===component).map(({key,label,source,knowledgeName,libraries})=>({key,label,source,knowledgeName,libraries})).sort((a,b)=>Number(b.knowledgeName===component)-Number(a.knowledgeName===component))};});
     if(JSON.stringify(choices).length>500000){draft=null;throw new Error('Список сопоставлений E4 превышает 500000 символов. Выберите нужные библиотеки в E4, исключив ненужные каталоги. Данные не обрезаны.');}
-    return {draftId:d.id,frameId:frame.id,choices,warnings,catalogs,scanScope:'selected-frame',scannedNodes:scanned,limitations:['Island создаётся из выбранного компонента с отсоединением экземпляра и заменой его содержимого.','Подписи и пояснения размещаются отдельными текстовыми слоями рядом с экземплярами. Варианты, required и options остаются в плане; интерактивность и бизнес-правила не исполняются.','Каждый StatusTracker размещается на отдельном экране результата. Исходный FRAME сохраняется.','Откат и реестр доступны в текущем сеансе плагина.']};
+    return {draftId:d.id,frameId:frame.id,choices,warnings,catalogs,runtimeRevision:labCanvasProtocol,scanScope:'libraries-only',scannedNodes:0,limitations:['Island создаётся из выбранного компонента с отсоединением экземпляра и заменой его содержимого.','Подписи и пояснения размещаются отдельными текстовыми слоями рядом с экземплярами. Варианты, required и options остаются в плане; интерактивность и бизнес-правила не исполняются.','Каждый StatusTracker размещается на отдельном экране результата. Исходный FRAME сохраняется.','Откат и реестр доступны в текущем сеансе плагина.']};
   }
   async function apply(input){
     const d=draft;
@@ -1414,8 +1399,7 @@ function labCreateCanvasRuntime(api){
     for(const type of types){
       const key=input.bindings[type];if(!d.candidates.has(key))throw new Error('Выберите реальный компонент для '+type+'.');
       const known=d.candidates.get(key).knowledgeName;if(known&&known!==type)throw new Error('Компонент '+known+' не соответствует типу '+type+'.');
-      let c=d.components.get(key);
-      if(!c)c=await api.importComponentByKeyAsync(key);
+      const c=await api.importComponentByKeyAsync(key);
       sourceCurrent(d);
       if(c?.type!=='COMPONENT'||typeof c.createInstance!=='function')throw new Error('Не удалось импортировать '+type+'.');
       components.set(type,c);
@@ -1495,7 +1479,7 @@ function labCreateCanvasRuntime(api){
   }
   return {async run(command,input={}){
     if(busy)throw new Error('Операция с холстом уже выполняется.');busy=true;
-    try{if(command==='prepare')return await prepare(input);if(command==='apply')return await apply(input);if(command==='audit')return audit();if(command==='pin')return pin(input);if(command==='current')return current(input);if(command==='rollback')return rollback();if(command==='revise')return await revise(input);throw new Error('Неизвестная операция холста.');}
+    try{if(command==='version')return {runtimeRevision:labCanvasProtocol,librarySelection:'explicit-multiple',scanScope:'libraries-only'};if(command==='prepare')return await prepare(input);if(command==='apply')return await apply(input);if(command==='audit')return audit();if(command==='pin')return pin(input);if(command==='current')return current(input);if(command==='rollback')return rollback();if(command==='revise')return await revise(input);throw new Error('Неизвестная операция холста.');}
     finally{busy=false;}
   }};
 }
@@ -1506,8 +1490,8 @@ if (typeof pixso !== 'undefined') {
   const labCanvas=labCreateCanvasRuntime(pixso);
   pixso.ui.onmessage = async message => {
     if(message?.type==='labCanvas'){
-      try{const result=await labCanvas.run(message.command,message.input);pixso.ui.postMessage({type:'labCanvasResult',requestId:message.requestId,command:message.command,result});}
-      catch(error){pixso.ui.postMessage({type:'labCanvasResult',requestId:message.requestId,command:message.command,error:error.message});}
+      try{const result=await labCanvas.run(message.command,message.input);pixso.ui.postMessage({type:'labCanvasResult',runtimeRevision:labCanvasProtocol,requestId:message.requestId,command:message.command,result});}
+      catch(error){pixso.ui.postMessage({type:'labCanvasResult',runtimeRevision:labCanvasProtocol,requestId:message.requestId,command:message.command,error:error.message});}
       return;
     }
     if(message?.type==='labSelectFrame'){
@@ -1528,4 +1512,4 @@ if (typeof pixso !== 'undefined') {
     finally { labBusy = false; }
   };
 }
-if (typeof module !== 'undefined') module.exports = {labCatalog,labInspect,labLibraries,labSelectFrame,labCreateCanvasRuntime,labCanvasTree,labValidateCanvasPlan};
+if (typeof module !== 'undefined') module.exports = {labCatalog,labInspect,labLibraries,labSelectFrame,labCreateCanvasRuntime,labCanvasTree,labCanvasReference,labCanvasProtocol,labValidateCanvasPlan};

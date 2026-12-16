@@ -42,10 +42,14 @@ export default function App() {
     </section>
     <section><h2>E4 · Компоненты и применение</h2>
       <p>Создаётся отдельный результат рядом с исходным FRAME. Подписи размещаются рядом с экземплярами; свойства вариантов и бизнес-правила сохраняются в плане. Island заполняется после отсоединения экземпляра. Финальные статусы — отдельные экраны.</p>
-      <button id="canvasLibraries">Загрузить библиотеки E4</button>
-      <label>Библиотеки для сопоставления<select id="canvasLibrary" multiple size={5} defaultValue={[]} /></label>
-      <p className="hint">Без выбора читаются все подключённые библиотеки. Можно выбрать несколько с Cmd/Ctrl. На холсте читается только выбранный FRAME, остальная страница не сканируется.</p>
-      <button id="prepare4">Подготовить сопоставление</button><div id="bindings4" />
+      <p id="canvasRuntimeStatus" className="hint" role="status" />
+      <button id="canvasLibraries">1. Загрузить список библиотек E4</button>
+      <p id="canvasLibraryStatus" role="status" />
+      <fieldset><legend>2. Отметьте все нужные библиотеки</legend><div id="canvasLibrary" />
+        <button id="canvasSelectAll">Отметить все</button><button id="canvasSelectNone">Снять выбор</button>
+      </fieldset>
+      <p className="hint">Без отмеченных библиотек E4 не запускается. Читаются только выбранные каталоги. Дерево страницы и содержимое исходного FRAME не сканируются.</p>
+      <button id="prepare4">3. Подготовить сопоставление</button><div id="bindings4" />
       <button id="apply4" className="primary">Применить выбранные компоненты</button><button id="rollback4">Откатить результат E4</button>
       <p id="status4" role="status" /><pre id="preview4" />
     </section>

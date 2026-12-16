@@ -198,10 +198,12 @@ test('real main and built React UI complete E4→E5→E6→E5→E7 and block sta
   const req={requirements:['Получатель','Адрес','Исходы'].map((text,i)=>({id:'r'+(i+1),kind:'field',text,sourceRefs:['brief']})),questions:[]};
   ui.setReply(req);await click(ui,'run2');input(ui.win,'review','Проверены все поля');await click(ui,'accept2');
   ui.setReply(f.plan);await click(ui,'run3');await click(ui,'accept3');
-  ui.$('canvasLibraries').click();await until(()=>ui.$('canvasLibrary').options.length===3);
-  assert.equal(ui.$('canvasLibrary').multiple,true);assert.equal(ui.$('canvasLibrary').selectedOptions.length,0);
-  for(const option of ui.$('canvasLibrary').options)option.selected=option.value!=='icons';
-  ui.$('canvasLibrary').dispatchEvent(new ui.win.Event('change'));
+  ui.$('canvasLibraries').click();await until(()=>ui.$('canvasLibrary').querySelectorAll('input').length===3);
+  assert.match(ui.$('canvasRuntimeStatus').textContent,/main: e4-explicit-libs-v4/);
+  assert.equal(ui.$('prepare4').disabled,true);assert.equal(ui.$('canvasLibrary').querySelectorAll('input:checked').length,0);
+  ui.$('canvasSelectAll').click();assert.equal(ui.$('canvasLibrary').querySelectorAll('input:checked').length,3);
+  ui.$('canvasSelectNone').click();assert.equal(ui.$('prepare4').disabled,true);
+  for(const checkbox of ui.$('canvasLibrary').querySelectorAll('input')){checkbox.checked=checkbox.value!=='icons';checkbox.dispatchEvent(new ui.win.Event('change',{bubbles:true}));}
   await click(ui,'prepare4');assert.equal(ui.$('bindings4').querySelectorAll('select').length,3);assert.equal(ui.$('apply4').disabled,false);
   assert.deepEqual(catalogReads,['fields','layout']);assert.match(ui.$('preview4').textContent,/Прочитано библиотек: 2/);
   assert.match(ui.$('bindings4').textContent,/fields \[fields\]/);assert.match(ui.$('bindings4').textContent,/layout \[layout\]/);
@@ -219,4 +221,14 @@ test('real main and built React UI complete E4→E5→E6→E5→E7 and block sta
   await click(ui,'download7');assert.equal(ui.blobs.length,3);assert.match(ui.$('status7').textContent,/изменён/);
   await click(ui,'audit5');assert.equal(ui.$('download7').disabled,true);
   assert.deepEqual(ui.errors,[]);
+});
+
+
+test('E4 reports an old main before scanning or requesting catalogs',async t=>{
+  const ui=await rendered();t.after(()=>ui.dom.window.close());
+  const messages=[];
+  ui.win.postMessage=data=>{const message=data.pluginMessage;messages.push(message);queueMicrotask(()=>ui.win.dispatchEvent(new ui.win.MessageEvent('message',{source:ui.win.parent,data:{pluginMessage:{type:'labCanvasResult',command:message.command,requestId:message.requestId,error:'Неизвестная операция холста.'}}})));};
+  await click(ui,'canvasLibraries');
+  assert.equal(messages.length,1);assert.equal(messages[0].command,'version');assert.match(ui.$('status4').textContent,/Версии E4 не совпадают/);assert.match(ui.$('canvasRuntimeStatus').textContent,/версия не подтверждена/);assert.equal(ui.$('prepare4').disabled,true);
+  assert.equal(ui.sent.filter(m=>m.type==='labListLibraries').length,0);assert.deepEqual(ui.errors,[]);
 });

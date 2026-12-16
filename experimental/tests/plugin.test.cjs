@@ -45,7 +45,7 @@ function uiFixture(){
   const calls=[],sent=[],listeners={},timers=new Map();let timerId=0;
   const queue=[];
   const parent={postMessage:message=>sent.push(message.pluginMessage)};
-  const context={document:{getElementById:id=>elements[id],createElement:()=>({click(){}})},parent,
+  const context={document:{getElementById:id=>elements[id],createElement:()=>({children:[],appendChild(child){this.children.push(child);},click(){}})},parent,
     window:{parent,addEventListener:(type,fn)=>listeners[type]=fn,removeEventListener:(type)=>delete listeners[type]},
     fetch:async(url,options)=>{calls.push({url,body:JSON.parse(options.body),headers:options.headers});const response=queue.shift();if(!response)throw new Error('No fake response');return{ok:response.ok!==false,status:response.status||200,json:async()=>response.data};},
     AbortController,Blob,URL,Date,JSON,setTimeout:fn=>{timers.set(++timerId,fn);return timerId;},clearTimeout:id=>timers.delete(id)};
