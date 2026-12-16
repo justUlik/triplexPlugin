@@ -1,4 +1,4 @@
-import {execFile} from 'node:child_process';
+import {executeCliToFile} from './cli-output.mjs';
 import {createHash} from 'node:crypto';
 import {existsSync,mkdirSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
 import {homedir,tmpdir} from 'node:os';
@@ -29,7 +29,7 @@ function cliFailure(error,stdout) {
 
 // Settings are additive restrictions in normal mode. User/system policy and auth
 // remain inherited; this is a dedicated cwd, not native security containment.
-export function createCliRunner({execute=execFile,env=process.env,homeDir=homedir(),tempRoot=tmpdir()}={}) {
+export function createCliRunner({execute=executeCliToFile,env=process.env,homeDir=homedir(),tempRoot=tmpdir()}={}) {
   return async function run(prompt) {
     if(typeof prompt!=='string'||!prompt.trim()||prompt.length>limits.prompt)throw new Error('Нужен непустой prompt в пределах бюджета CLI.');
     const explicit=env.CHAT_TO_DESIGN_GIGACODE_BIN;
