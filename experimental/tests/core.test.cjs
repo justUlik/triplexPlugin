@@ -139,8 +139,8 @@ test('E6 and E7 skills are concise versioned assets available to the runtime loa
   const {loadSkill}=await core;
   for(const name of ['revise-form','plan-userflow']) {
     const source=fs.readFileSync(path.join(__dirname,'..','skills',name,'SKILL.md'),'utf8');
-    assert.match(source,new RegExp('name: '+name));assert.match(source,/version: 1\.[13]\.0/);assert.match(source,/disable-model-invocation: true/);
-    assert.equal(source.split('\n').length<500,true);assert.equal(loadSkill(name).version,name==='plan-userflow'?'1.3.0':'1.1.0');
+    assert.match(source,new RegExp('name: '+name));assert.match(source,/version: 1\.[14]\.0/);assert.match(source,/disable-model-invocation: true/);
+    assert.equal(source.split('\n').length<500,true);assert.equal(loadSkill(name).version,name==='plan-userflow'?'1.4.0':'1.1.0');
   }
 });
 

@@ -1566,7 +1566,7 @@ async function labFillComponent(api, instance, item, sample=null) {
   return {label:primary,value:sampleSlot,description:description&&item.description?description:null,warnings:[...(!primary&&item.component!=='Amount'?['Внутренняя подпись не определена однозначно; использован внешний текст.']:[]),...(item.description&&!description?['Внутреннее пояснение не определено однозначно; использован внешний текст.']:[])]};
 }
 
-const labCanvasProtocol='e4-context-mocks-v10';
+const labCanvasProtocol='e4-manual-edits-v11';
 function labCanvasReference(node){
   // E4 uses the FRAME as a position/size reference, never as a tree to inspect.
   return JSON.stringify({id:node.id,type:node.type,name:node.name,parentId:node.parent?.id,removed:node.removed,locked:node.locked,x:node.x,y:node.y,width:node.width,height:node.height,absoluteTransform:node.absoluteTransform});
@@ -1598,19 +1598,38 @@ function labCreateCanvasRuntime(api){
     return active;
   }
   function snapshotCurrent(id,pinned=true){if(typeof id!=='string'||!id.trim())throw new Error('Нужен ID актуального снимка E5.');return activeCurrent(id,pinned);}
+  // The designer owns the result after E4. Deleting or moving out a generated node is an edit, not an error:
+  // the element leaves the registry (and returns with undo), the rest stays managed. Nothing is recreated.
+  function liveNode(a,id,ancestorId=a.root.id){
+    const node=find(id);if(!node||node.removed)return null;
+    for(let current=node,depth=0;current&&depth<=100;depth++,current=current.parent)if(current.id===ancestorId)return node;
+    return null;
+  }
   function registry(a){
-    const inside=node=>{let current=node;for(let depth=0;current&&depth<=100;depth++,current=current.parent)if(current.id===a.root.id)return true;return false;};
-    for(const ids of a.mirrors.values())for(const id of ids){const copy=find(id);if(!copy||copy.removed||!inside(copy))throw new Error('Копия данных на экране состояния удалена. Повторите E4.');}
-    return a.entries.map(e=>{const n=find(e.nodeId),label=find(e.labelId);if(!n||n.removed||!label||label.removed||!inside(n)||!inside(label))throw new Error('Один из управляемых элементов удалён. Повторите E4.');return {id:e.id,nodeId:n.id,component:e.component,label:label.characters,editable:label.type==='TEXT',visible:n.visible!==false||label.parent?.id===n.parent?.id&&label.visible!==false,screen:e.screen||'form'};});
+    const live=(id,ancestorId)=>liveNode(a,id,ancestorId);
+    const elements=[],removed=[];
+    for(const e of a.entries){
+      const node=live(e.nodeId),label=live(e.labelId);
+      if(label)e.lastLabel=label.characters;
+      const text=e.lastLabel||e.id;
+      if(!node){removed.push({id:e.id,component:e.component,label:text});continue;}
+      // A deleted outer caption leaves the component in place: it is still part of the layout, just not editable by E6.
+      elements.push({id:e.id,nodeId:node.id,component:e.component,label:text,editable:Boolean(label)&&label.type==='TEXT',visible:node.visible!==false||Boolean(label)&&label.parent?.id===node.parent?.id&&label.visible!==false,screen:e.screen||'form'});
+    }
+    if(!elements.length)throw new Error('В результате не осталось элементов, созданных E4. Удалите результат с холста, нажмите «Откат» и создайте его заново.');
+    const present=new Set(elements.map(e=>e.id));
+    const views=a.views.filter(view=>live(view.id)).map(view=>({id:view.id,screen:view.screen,contextIds:view.contextIds.filter(id=>present.has(id)&&(a.mirrors.get(id)||[]).some(copy=>live(copy,view.id))),panelIds:view.panelIds.filter(id=>present.has(id))}));
+    return {elements,removed,views};
   }
   function audit(){
     const a=activeCurrent();
-    const elements=registry(a),stamp=labCanvasTree(a.root);
+    const {elements,removed,views}=registry(a),stamp=labCanvasTree(a.root);
     const manualChanges=stamp!==a.writeStamp;
     a.hasManualChanges=Boolean(a.hasManualChanges||manualChanges);
-    a.snapshot={snapshotId:uid('snapshot'),rootId:a.root.id,pinned:false,elements,views:a.views,limitations:[...a.limitations]};
+    const limitations=[...(removed.length?['Удалены вручную после E4 и исключены из реестра: '+removed.map(e=>'«'+e.label+'» ['+e.component+']').join(', ')+'.']:[]),...a.limitations];
+    a.snapshot={snapshotId:uid('snapshot'),rootId:a.root.id,pinned:false,elements,views,removed,limitations};
     a.snapshotStamp=stamp;
-    return {snapshot:a.snapshot,manualChanges,rootId:a.root.id,checks:{elementsPresent:true,treeReadable:true,sourceReferenceUnchanged:Boolean(find(a.frameId)&&labCanvasReference(find(a.frameId))===a.sourceStamp)},warnings:a.limitations};
+    return {snapshot:a.snapshot,manualChanges,rootId:a.root.id,checks:{elementsPresent:!removed.length,treeReadable:true,sourceReferenceUnchanged:Boolean(find(a.frameId)&&labCanvasReference(find(a.frameId))===a.sourceStamp)},warnings:limitations};
   }
   async function prepare(input){
     draft=null;
@@ -1872,8 +1891,8 @@ function labCreateCanvasRuntime(api){
     for(const c of input.changes){
       const entry=a.entries.find(e=>e.id===c.id);
       if(!c||Object.keys(c).some(k=>!['op','id','text'].includes(k))||c.op!=='setText'||!input.targetIds.includes(c.id)||ids.has(c.id)||!entry||typeof c.text!=='string'||!c.text.trim()||c.text.length>3000)throw new Error('Операция E6 вне подтверждённой области.');
-      ids.add(c.id);const node=find(entry.labelId);if(node?.type!=='TEXT')throw new Error('Подпись E6 больше недоступна.');updates.push({node,before:node.characters,after:c.text,beforeHeight:node.height});
-      for(const id of a.mirrors.get(c.id)||[]){const copy=find(id);if(copy?.type!=='TEXT'||copy.characters!==node.characters)throw new Error('Копия данных на экране состояния изменена вручную. Сверьте её перед правкой E6.');updates.push({node:copy,before:copy.characters,after:c.text,beforeHeight:copy.height});}
+      ids.add(c.id);const node=liveNode(a,entry.labelId);if(node?.type!=='TEXT'||!liveNode(a,entry.nodeId))throw new Error('Подпись E6 больше недоступна: элемент удалён или вынесен из результата.');updates.push({node,before:node.characters,after:c.text,beforeHeight:node.height});
+      for(const id of a.mirrors.get(c.id)||[]){const copy=liveNode(a,id);if(!copy)continue;if(copy.type!=='TEXT'||copy.characters!==node.characters)throw new Error('Копия данных на экране состояния изменена вручную. Сверьте её перед правкой E6.');updates.push({node:copy,before:copy.characters,after:c.text,beforeHeight:copy.height});}
     }
     for(const u of updates){const fonts=typeof u.node.getRangeAllFontNames==='function'&&u.node.characters.length?u.node.getRangeAllFontNames(0,u.node.characters.length):[u.node.fontName];for(const font of fonts){if(!font||typeof font.family!=='string')throw new Error('Не удалось определить шрифт подписи E6.');await api.loadFontAsync(font);}}
     snapshotCurrent(input.snapshotId);

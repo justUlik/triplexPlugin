@@ -111,3 +111,37 @@ test('a sample outside a single-slot Text stays attached to its muted label on t
  assert.equal(value.characters,'ООО «Демо Компания»');assert.equal(value.y,instance.y+instance.height+4);assert.equal(next.y,value.y+value.height+16);
  assert.equal(texts(instance)[0].fontSize,14);assert.deepEqual(overlaps(root.children[0]),[]);
 });
+test('manual deletions and additions after pinning are edits: E5 rereads them and E6/E7 continue without a new E4',async()=>{
+ const f=applicationFixture(),{runtime,result,root}=await apply(f),pinned=await runtime.run('pin',{snapshotId:result.snapshot.snapshotId}),[form,signature,sent]=root.children;
+ const node=id=>f.api.getNodeById(result.snapshot.elements.find(e=>e.id===id).nodeId);
+ node('rate').remove();
+ sent.children.find(n=>n.name==='Сведения · Заявитель').children.find(n=>n.characters==='Наименование').remove();
+ const extra=new f.Node('TEXT','Комментарий дизайнера');extra.characters='Добавлено вручную';form.appendChild(extra);
+ await assert.rejects(runtime.run('current',{snapshotId:pinned.snapshot.snapshotId}),/изменён после снимка/);
+ const audit=await runtime.run('audit');
+ assert.equal(audit.manualChanges,true);assert.deepEqual(audit.snapshot.removed,[{id:'rate',component:'Text',label:'Ставка дохода'}]);
+ assert.deepEqual(audit.snapshot.elements.map(e=>e.id),result.snapshot.elements.map(e=>e.id).filter(id=>id!=='rate'));
+ assert.match(audit.snapshot.limitations[0],/Удалены вручную.*«Ставка дохода» \[Text\]/);assert.equal(extra.parent,form);assert.equal(extra.characters,'Добавлено вручную');
+ const view=name=>audit.snapshot.views.find(v=>v.screen===name);
+ assert.deepEqual(view('signature').contextIds,['name','signer','quantity']);assert.deepEqual(view('result').contextIds,['signer','quantity']);
+ const pin=await runtime.run('pin',{snapshotId:audit.snapshot.snapshotId});
+ // E7 works on the edited layout and refuses to resurrect the deleted element.
+ const {prepare,evaluatePrepared}=await import('../core.mjs');const requirements=['Данные','Подпись','Отправка'].map((text,i)=>({id:'r'+(i+1),kind:'field',text,sourceRefs:['brief']}));
+ const request=prepare({stage:'E7',input:{snapshot:pin.snapshot,plan:f.plan,requirements}});
+ const graph={entryId:'form',nodes:[{id:'form',kind:'form',title:'Форма',itemIds:['title','name','signer','quantity','legal','agree'],requirementIds:['r1']},{id:'signature',kind:'form',title:'Подпись',itemIds:['name','signer','quantity','sms'],requirementIds:['r2']},{id:'sent',kind:'status',title:'Отправлено',itemIds:['signer','quantity','sent'],requirementIds:['r3']}],edges:[{id:'e1',from:'form',to:'signature',event:'Создать',condition:'',requirementIds:['r2']},{id:'e2',from:'signature',to:'sent',event:'Подписать',condition:'',requirementIds:['r3']}],questions:[],limitations:[]};
+ const answer=evaluatePrepared(request,JSON.stringify(graph));assert.deepEqual(answer.validation.errors,[]);assert.match(answer.documents.markdown,/## Удалено вручную\n- rate · Text · Ставка дохода/);
+ graph.nodes[0].itemIds.push('rate');assert.equal(evaluatePrepared(request,JSON.stringify(graph)).validation.valid,false);
+ assert.throws(()=>prepare({stage:'E7',input:{snapshot:{...pin.snapshot,removed:[{id:'name',component:'Text',label:'Наименование'}]},plan:f.plan,requirements}}));
+ // E6 edits what is left and skips the copy that was deleted on the result screen.
+ const revised=await runtime.run('revise',{snapshotId:pin.snapshot.snapshotId,targetIds:['name'],changes:[{op:'setText',id:'name',text:'Организация'}]});
+ assert.equal(texts(root).filter(n=>n.characters==='Организация').length,2);assert.equal(texts(sent).some(n=>n.characters==='Организация'),false);assert.deepEqual(revised.snapshot.removed.map(e=>e.id),['rate']);
+ await assert.rejects(runtime.run('rollback'),/ручные изменения/);
+});
+test('a deleted result screen leaves the scenario without that state; an emptied result explains what to do',async()=>{
+ const f=applicationFixture(),{runtime,result,root}=await apply(f),sent=root.children[2];
+ sent.remove();
+ const audit=await runtime.run('audit');
+ assert.deepEqual(audit.snapshot.removed.map(e=>e.id),['sent']);assert.equal(audit.snapshot.views.length,2);assert.equal(audit.snapshot.views.some(v=>v.screen==='result'),false);
+ for(const entry of result.snapshot.elements){const n=f.api.getNodeById(entry.nodeId);if(n&&!n.removed)n.remove();}
+ await assert.rejects(runtime.run('audit'),/не осталось элементов.*Откат/);
+});

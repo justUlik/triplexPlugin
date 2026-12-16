@@ -81,10 +81,16 @@ test('E5/E6 require explicit snapshot IDs and manual alignment changes prevent r
   f.api.getNodeById(result.rootId).primaryAxisAlignItems='CENTER';await assert.rejects(runtime.run('rollback'),/ручные/);
 });
 
-test('E5 refuses elements moved outside the generated result instead of editing the original frame',async()=>{
+test('a caption moved outside the generated result stops being editable and is never written in the original frame',async()=>{
   const {f,runtime,result}=await applied();const root=f.api.getNodeById(result.rootId);
-  const label=root.children[0].children[0].children.find(n=>n.type==='TEXT'&&n.characters==='Имя');f.source.appendChild(label);
-  await assert.rejects(runtime.run('audit'),/элементов удалён/);
+  const island=root.children[0].children[0],label=island.children.find(n=>n.type==='TEXT'&&n.characters==='Имя');f.source.appendChild(label);
+  const audit=await runtime.run('audit'),entry=audit.snapshot.elements.find(e=>e.id==='name');
+  assert.equal(audit.manualChanges,true);assert.deepEqual(audit.snapshot.removed,[]);assert.equal(entry.editable,false);assert.equal(entry.label,'Имя');
+  const pin=await runtime.run('pin',{snapshotId:audit.snapshot.snapshotId});
+  await assert.rejects(runtime.run('revise',{snapshotId:pin.snapshot.snapshotId,targetIds:['name'],changes:[{op:'setText',id:'name',text:'Получатель'}]}),/вынесен из результата/);
+  assert.equal(label.characters,'Имя');
+  // Returning the caption restores the managed label without repeating E4.
+  island.appendChild(label);assert.equal((await runtime.run('audit')).snapshot.elements.find(e=>e.id==='name').editable,true);
 });
 test('E6 rolls back a multi-label edit if any text setter fails',async()=>{
   const {f,runtime,result}=await applied();const pin=await runtime.run('pin',{snapshotId:result.snapshot.snapshotId});
@@ -139,7 +145,7 @@ test('E4 prepare, apply and E5 never read the source FRAME children',async()=>{
 });
 test('E4 version probe reads neither the canvas nor library APIs',async()=>{
   const api=new Proxy({},{get(){throw new Error('Probe must not access the document');}});
-  const info=await labCreateCanvasRuntime(api).run('version');assert.equal(info.runtimeRevision,'e4-context-mocks-v10');assert.equal(info.scanScope,'libraries-only');
+  const info=await labCreateCanvasRuntime(api).run('version');assert.equal(info.runtimeRevision,'e4-manual-edits-v11');assert.equal(info.scanScope,'libraries-only');
 });
 
 test('E4 retains all selected large catalogs and pages the complete candidate index',async()=>{

@@ -13,7 +13,7 @@ function mountLabUI({document:doc=globalThis.document,window:win=globalThis.wind
   const bind=(id,event,handler)=>{const target=$(id),key='on'+event,previous=target[key];target[key]=handler;handlers.push(()=>{if(target[key]===handler)target[key]=previous;});};
   const state = {busy:false,accepted:Array(8).fill(false),valid:Array(8).fill(false),evidence:Array(8).fill(null),canvasPending:null,canvasDraft:null,mappingRows:[],canvasRevision:null,canvasLibraryLoaded:false,rootId:null,snapshot:null,frame:null,frameEvidence:null,frameRequest:null,records:[],pending:null,pendingLibrary:null,libraryRequest:null,libraryCount:0,sequence:0,recordSequence:0};
   const uiLibraryProtocol='libraries-v2';
-  const canvasRevision='e4-context-mocks-v10';
+  const canvasRevision='e4-manual-edits-v11';
   let libraryTimer;
   let inspectionTimer;
   $('status0').textContent='Ещё не проверено.';
@@ -327,7 +327,7 @@ function mountLabUI({document:doc=globalThis.document,window:win=globalThis.wind
   bind('audit5','click',()=>{
     if(!state.accepted[4])return;
     invalidate(5);
-    canvasAction(5,'audit',{},result=>{setSnapshot(result.snapshot);state.valid[5]=true;state.evidence[5]=result;$('status5').textContent=result.manualChanges?'Прочитаны ручные изменения. Проверьте их и закрепите новый снимок.':'Макет прочитан. Проверьте результат и ограничения.';});
+    canvasAction(5,'audit',{},result=>{setSnapshot(result.snapshot);state.valid[5]=true;state.evidence[5]=result;$('status5').textContent=(result.manualChanges?'Прочитаны ручные изменения. Проверьте их и закрепите новый снимок.':'Макет прочитан. Проверьте результат и ограничения.')+(result.snapshot.removed?.length?' Удалено вручную: '+result.snapshot.removed.length+' — эти элементы исключены из реестра, остальные сохранены.':'');});
   });
   bind('accept5','click',()=>{
     if(!state.valid[5]||!state.snapshot||!$('review5').value.trim())return;
