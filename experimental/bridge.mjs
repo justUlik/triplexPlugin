@@ -50,7 +50,7 @@ export function createBridgeServer(connectionToken,{runner=runGigaCode}={}) {
         diagnostics=evaluatePrepared(prepared,error.raw);
         diagnostics.validation={...diagnostics.validation,valid:false,errors:[...diagnostics.validation.errors,'CLI завершился с ошибкой; частичный stdout не подтверждает успех.']};
       }
-      reply(response,error.status||502,{...prepared,...diagnostics,error:message,metrics:{elapsedMs:Date.now()-startedAt,cliCalled:true}});
+      reply(response,error.status||502,{...prepared,...diagnostics,error:message,...(error.cliOutputCode?{cliFailureCode:error.cliOutputCode}:{}),metrics:{elapsedMs:Date.now()-startedAt,cliCalled:true}});
     }
     finally{running=false;}
   });

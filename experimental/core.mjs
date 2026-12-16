@@ -48,24 +48,48 @@ export function prepare(payload={}) {
 }
 
 function parseJSON(raw) {return JSON.parse(raw.trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i,'$1'));}
+function cliOutputError(code,message){return Object.assign(new Error(message),{cliOutputCode:code});}
+function cliEvents(value){return Array.isArray(value)?value:[value];}
+function outputDiagnostics(value){
+  const events=cliEvents(value),blocks=events.flatMap(e=>{
+    const content=e?.message?.content??e?.content??e?.text;
+    return typeof content==='string'?[{type:'text',text:content}]:Array.isArray(content)?content:[];
+  });
+  const finishReasons=[...new Set(events.flatMap(e=>[e?.stop_reason,e?.finish_reason,e?.message?.stop_reason,e?.message?.finish_reason]).filter(reason=>['max_tokens','length','MAX_TOKENS','stop','end_turn','tool_use'].includes(reason)))];
+  return {thinkingBlocks:blocks.filter(b=>b?.type==='thinking').length,textBlocks:blocks.filter(b=>b?.type==='text'&&typeof b.text==='string'&&b.text.trim()).length,hasTerminalResult:events.some(e=>e?.type==='result'),finishReasons};
+}
+function parseCliOutput(raw){
+  try{return parseJSON(raw);}catch(error){
+    const lines=raw.trim().split(/\r?\n/).filter(line=>line.trim());
+    if(lines.length<2){if(/Unexpected end of JSON input|Unterminated string/i.test(error.message))throw cliOutputError('TRUNCATED_JSON','Ответ CLI обрезан: внешний JSON не завершён. Готовый ответ не получен; частичный текст не применяется к холсту. Причина обрыва в этом ответе не указана.');throw error;}
+    // Strict newline-delimited events only; never extract JSON fragments from thinking.
+    try{return lines.map(line=>JSON.parse(line));}catch(streamError){if(/Unexpected end of JSON input|Unterminated string/i.test(streamError.message))throw cliOutputError('TRUNCATED_JSON','Ответ CLI обрезан: JSON-событие не завершено. Частичный текст не применяется к холсту.');throw streamError;}
+  }
+}
 function unwrap(value,depth=0) {
-  if(depth>8)throw new Error('Слишком много вложенных envelope CLI.');
+  if(depth>8)throw cliOutputError('ENVELOPE_DEPTH','Слишком много вложенных envelope CLI.');
   if(typeof value==='string')return value;
   if(Array.isArray(value)) {
     const result=[...value].reverse().find(e=>e?.type==='result');
     if(result)return unwrap(result,depth+1);
+    const diagnostics=outputDiagnostics(value);
+    if(diagnostics.finishReasons.some(reason=>['max_tokens','length','MAX_TOKENS'].includes(reason)))throw cliOutputError('OUTPUT_LIMIT','GigaCode достиг лимита генерации и не завершил ответ. Частичный план не принят.');
     const messages=value.filter(e=>e?.role==='assistant'||e?.type==='assistant'||e?.message?.role==='assistant');
-    const deltas=messages.filter(e=>e.delta===true);
-    const answer=(deltas.length?deltas:messages.slice(-1)).map(e=>{
+    const textOf=e=>{
       const content=e.message?.content??e.content??e.text;
-      return typeof content==='string'?content:Array.isArray(content)?content.filter(b=>b?.type==='text').map(b=>b.text||'').join(''):'';
-    }).join('');
+      return typeof content==='string'?content:Array.isArray(content)?content.filter(b=>b?.type==='text'&&typeof b.text==='string').map(b=>b.text).join(''):'';
+    };
+    const deltas=messages.filter(e=>e.delta===true),answers=messages.map(textOf).filter(answer=>answer.trim());
+    const answer=deltas.length?deltas.map(textOf).join(''):answers.at(-1)||'';
     if(answer.trim())return answer;
-    throw new Error('CLI вернул массив без ответа assistant/result.');
+    if(diagnostics.thinkingBlocks)throw cliOutputError('THINKING_ONLY','GigaCode вернул только рассуждение (thinking), без готового JSON-плана. Причина завершения не указана в ответе CLI; рассуждение не применяется к холсту.');
+    throw cliOutputError('NO_ASSISTANT_ANSWER','CLI не вернул текст ответа assistant/result.');
   }
-  if(!object(value))throw new Error('CLI вернул неподдерживаемый envelope.');
-  if(value.is_error || value.error)throw new Error('CLI сообщил об ошибке.');
+  if(!object(value))throw cliOutputError('UNSUPPORTED_ENVELOPE','CLI вернул неподдерживаемый envelope.');
+  if(value.is_error || value.error || typeof value.subtype==='string'&&value.subtype.startsWith('error'))throw cliOutputError('CLI_ERROR','CLI сообщил об ошибке; частичный ответ не принят.');
+  if([value.stop_reason,value.finish_reason,value.message?.stop_reason,value.message?.finish_reason].some(reason=>['max_tokens','length','MAX_TOKENS'].includes(reason)))throw cliOutputError('OUTPUT_LIMIT','GigaCode достиг лимита генерации и не завершил ответ. Частичный план не принят.');
   if(Object.hasOwn(value,'result')||Object.hasOwn(value,'response'))return unwrap(value.result??value.response,depth+1);
+  if(value.type==='assistant'||value.role==='assistant'||value.message?.role==='assistant')return unwrap([value],depth+1);
   return JSON.stringify(value);
 }
 
@@ -102,10 +126,10 @@ export function validate(stage,value,context) {
 export function evaluatePrepared(prepared,raw) {
   if(typeof raw!=='string')bad('raw должен быть строкой stdout CLI.');
   if(Buffer.byteLength(raw,'utf8')>limits.raw)bad('raw превышает 512 КиБ.',413);
-  let result='',validation;
-  try {result=unwrap(parseJSON(raw));validation=validate(prepared.stage,parseJSON(result),prepared.context);}
-  catch {validation={valid:false,errors:['Не удалось прочитать ответ CLI: ожидается JSON или поддерживаемый envelope assistant/result.']};}
-  return {...prepared,raw,result,validation,...(prepared.stage==='E7'&&validation.valid?{documents:userflowDocuments(validation.parsed,prepared.documentInput)}:{}),contextSource:'request-snapshot'};
+  let result='',validation,cliDiagnostics={};
+  try {const output=parseCliOutput(raw);cliDiagnostics=outputDiagnostics(output);result=unwrap(output);validation=validate(prepared.stage,parseJSON(result),prepared.context);}
+  catch(error) {cliDiagnostics.code=error.cliOutputCode||'INVALID_JSON';validation={valid:false,errors:[error.cliOutputCode?error.message:'Не удалось прочитать ответ CLI: ожидается JSON или поддерживаемый envelope assistant/result.']};}
+  return {...prepared,raw,result,validation,cliDiagnostics,...(prepared.stage==='E7'&&validation.valid?{documents:userflowDocuments(validation.parsed,prepared.documentInput)}:{}),contextSource:'request-snapshot'};
 }
 
 export function evaluate(payload={}) {

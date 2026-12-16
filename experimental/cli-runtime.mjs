@@ -19,7 +19,10 @@ export function getProfileDescriptor() {
 }
 
 function cliFailure(error,stdout) {
-  const failure=new Error(error.code==='ENOENT'?'GigaCode CLI не найден в PATH или ~/.local/bin.':error.killed?'GigaCode CLI не ответил за 5 минут.':'Ошибка запуска GigaCode CLI. Проверьте авторизацию и неинтерактивный запуск.');
+  const oversized=error.code==='ERR_CHILD_PROCESS_STDIO_MAXBUFFER';
+  const failure=new Error(oversized?'Ответ GigaCode CLI превысил буфер 512 КиБ. Частичный stdout не принят.':error.code==='ENOENT'?'GigaCode CLI не найден в PATH или ~/.local/bin.':error.killed?'GigaCode CLI не ответил за 5 минут.':'Ошибка запуска GigaCode CLI. Проверьте авторизацию и неинтерактивный запуск.');
+  failure.status=502;
+  failure.cliOutputCode=oversized?'STDIO_LIMIT':error.killed?'CLI_TIMEOUT':'CLI_PROCESS_ERROR';
   if(typeof stdout==='string'&&Buffer.byteLength(stdout,'utf8')<=limits.raw)failure.raw=stdout;
   return failure;
 }

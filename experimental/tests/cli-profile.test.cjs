@@ -101,3 +101,9 @@ test('bridge preserves public runner API and rejects blank or oversized input be
   let called=false;const runner=createCliRunner({execute(){called=true;}});
   await assert.rejects(runner(' '),/prompt/);await assert.rejects(runner('x'.repeat(48001)),/prompt/);assert.equal(called,false);
 });
+
+test('oversized CLI stdout reports the buffer limit rather than authorization or timeout',async()=>{
+ const {createCliRunner}=await runtime;
+ const runner=createCliRunner({execute:(command,args,options,callback)=>callback(Object.assign(new Error('private stderr'),{code:'ERR_CHILD_PROCESS_STDIO_MAXBUFFER'}),'partial')});
+ await assert.rejects(runner('probe'),error=>{assert.equal(error.cliOutputCode,'STDIO_LIMIT');assert.equal(error.status,502);assert.match(error.message,/512 КиБ/);assert.doesNotMatch(error.message,/private stderr/);return true;});
+});

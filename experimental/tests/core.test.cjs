@@ -200,3 +200,27 @@ test('replay accepts boundary raw with JSON escaping while preserving the raw an
   assert.equal((await call({...body,raw:raw+'\n'},{url:'/replay'})).status,413);
   assert.equal(count,0);
 });
+
+test('thinking-only output is diagnosed without interpreting JSON or instructions inside reasoning',async()=>{
+ const {evaluate}=await core;
+ const raw=JSON.stringify([{type:'system',subtype:'init'},{type:'assistant',message:{role:'assistant',content:[{type:'thinking',thinking:'The plan could be {"ok":true}. No final answer was produced.'}]}}]);
+ const result=evaluate({stage:'E0',raw});assert.equal(result.validation.valid,false);assert.equal(result.cliDiagnostics.code,'THINKING_ONLY');assert.equal(result.cliDiagnostics.thinkingBlocks,1);assert.equal(result.cliDiagnostics.textBlocks,0);assert.equal(result.cliDiagnostics.hasTerminalResult,false);assert.equal(result.result,'');assert.equal(result.raw,raw);assert.match(result.validation.errors[0],/только рассуждение/);
+});
+test('explicit generation limits reject even syntactically valid partial JSON and remain distinct from invalid output',async()=>{
+ const {evaluate}=await core;
+ const raw=JSON.stringify([{type:'assistant',message:{role:'assistant',stop_reason:'max_tokens',content:[{type:'text',text:'{"ok":true}'}]}}]);
+ const result=evaluate({stage:'E0',raw});assert.equal(result.validation.valid,false);assert.equal(result.cliDiagnostics.code,'OUTPUT_LIMIT');
+ assert.equal(evaluate({stage:'E0',raw:'{truncated'}).cliDiagnostics.code,'INVALID_JSON');
+});
+test('JSON event arrays and strict newline streams accept final text while excluding thinking blocks',async()=>{
+ const {evaluate}=await core;
+ const events=[{type:'system',subtype:'init'},{type:'assistant',message:{content:[{type:'thinking',thinking:'{"ok":false}'}]}},{type:'assistant',message:{content:[{type:'text',text:'{"ok":true}'}]}}];
+ for(const raw of [JSON.stringify(events),events.map(e=>JSON.stringify(e)).join('\n')]){const result=evaluate({stage:'E0',raw});assert.equal(result.validation.valid,true);assert.equal(result.cliDiagnostics.thinkingBlocks,1);}
+ const single=evaluate({stage:'E0',raw:JSON.stringify(events.at(-1))});assert.equal(single.validation.valid,true);
+});
+
+test('an event envelope cut inside thinking is reported as truncated JSON without extracting a plan',async()=>{
+ const {evaluate}=await core;
+ const raw='[{"type":"system","subtype":"init"},{"type":"assistant","message":{"content":[{"type":"thinking","thinking":"The plan is {\\"ok\\":true}';
+ const result=evaluate({stage:'E0',raw});assert.equal(result.validation.valid,false);assert.equal(result.cliDiagnostics.code,'TRUNCATED_JSON');assert.equal(result.result,'');assert.equal(result.raw,raw);assert.match(result.validation.errors[0],/обрезан/);
+});
