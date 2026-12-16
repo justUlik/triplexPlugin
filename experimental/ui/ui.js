@@ -13,7 +13,7 @@ function mountLabUI({document:doc=globalThis.document,window:win=globalThis.wind
   const bind=(id,event,handler)=>{const target=$(id),key='on'+event,previous=target[key];target[key]=handler;handlers.push(()=>{if(target[key]===handler)target[key]=previous;});};
   const state = {busy:false,accepted:Array(8).fill(false),valid:Array(8).fill(false),evidence:Array(8).fill(null),canvasPending:null,canvasDraft:null,mappingRows:[],canvasRevision:null,canvasLibraryLoaded:false,rootId:null,snapshot:null,frame:null,frameEvidence:null,frameRequest:null,records:[],pending:null,pendingLibrary:null,libraryRequest:null,libraryCount:0,sequence:0,recordSequence:0};
   const uiLibraryProtocol='libraries-v2';
-  const canvasRevision='e4-paged-libs-v5';
+  const canvasRevision='e4-auto-bindings-v6';
   let libraryTimer;
   let inspectionTimer;
   $('status0').textContent='Ещё не проверено.';
@@ -227,22 +227,28 @@ function mountLabUI({document:doc=globalThis.document,window:win=globalThis.wind
   function mappingPreview(data){
     clearMappings();
     const catalogs=new Map(data.catalogs.map(l=>[l.key,l.name]));
-    const describe=c=>c.label+' · '+c.libraryKeys.map(key=>(catalogs.get(key)||key)+' ['+key+']').join(', ')+(c.knowledgeName?' · '+c.knowledgeName:'');
+    const describe=c=>(c.variant||c.label)+' · '+c.libraryKeys.map(key=>(catalogs.get(key)||key)+' ['+key+']').join(', ')+(c.knowledgeName?' · '+c.knowledgeName:'');
     const rows=data.choices.map(choice=>{
-      const container=doc.createElement('fieldset'),legend=doc.createElement('legend');legend.textContent=choice.component;container.appendChild(legend);
+      const container=doc.createElement('fieldset'),legend=doc.createElement('legend');
+      container.dataset.bindingId=choice.id;legend.textContent=choice.label+' · '+choice.component;container.appendChild(legend);
+      const proposal=doc.createElement('p');proposal.dataset.role='recommendation';
+      const explanation=doc.createElement('p');explanation.className='hint';explanation.textContent=choice.reason;
+      const manual=doc.createElement('details'),manualTitle=doc.createElement('summary');manualTitle.textContent='Изменить компонент';manual.open=!choice.selectedCandidate;manual.appendChild(manualTitle);
+      container.appendChild(proposal);container.appendChild(explanation);container.appendChild(manual);
       const query=doc.createElement('input');query.type='search';query.maxLength=200;query.placeholder='Поиск по названию, ключу или библиотеке';query.setAttribute('aria-label','Поиск '+choice.component);
       const search=doc.createElement('button');search.textContent='Найти варианты';
       const previous=doc.createElement('button');previous.textContent='Предыдущие 100';
       const next=doc.createElement('button');next.textContent='Следующие 100';
-      const status=doc.createElement('p');status.setAttribute('role','status');status.textContent='Доступно кандидатов: '+choice.candidateCount+'. Точных совпадений: '+choice.exactCount+'. Для просмотра нажмите «Найти варианты».';
-      const select=doc.createElement('select');select.dataset.component=choice.component;select.setAttribute('aria-label','Компонент '+choice.component);
+      const status=doc.createElement('p');status.setAttribute('role','status');status.textContent='Доступно вариантов: '+choice.candidateCount+'. Поиск нужен, если хотите заменить предложение.';
+      const select=doc.createElement('select');select.dataset.component=choice.component;select.dataset.bindingId=choice.id;select.setAttribute('aria-label','Компонент '+choice.label);
       const row={select,query,search,previous,next,status,selected:choice.selectedCandidate,page:null,loadedQuery:null,draftId:data.draftId};
       function options(items){
         const blank=doc.createElement('option');blank.value='';blank.textContent='Выберите компонент';
         const available=new Map(items.map(c=>[c.key,c]));if(row.selected)available.set(row.selected.key,row.selected);
         select.replaceChildren(blank,...[...available.values()].map(c=>{const o=doc.createElement('option');o.value=c.key;o.textContent=describe(c);return o;}));
         select.value=row.selected?.key||'';
-        select.onchange=()=>{if(disposed||state.busy)return;row.selected=available.get(select.value)||null;controls();};
+        proposal.textContent=row.selected?'Предложено: '+describe(row.selected)+(choice.confidence==='high'?'':' · проверьте вариант'):'Подходящий компонент не найден — откройте ручной поиск.';
+        select.onchange=()=>{if(disposed||state.busy)return;row.selected=available.get(select.value)||null;proposal.textContent=row.selected?'Выбрано вами: '+describe(row.selected):'Компонент не выбран.';explanation.textContent='Выбор изменён вручную для этого элемента.';controls();};
       }
       options([]);
       async function load(offset){
@@ -258,14 +264,14 @@ function mountLabUI({document:doc=globalThis.document,window:win=globalThis.wind
       }
       search.onclick=()=>load(0);previous.onclick=()=>load(Math.max(0,(row.page?.offset||0)-100));next.onclick=()=>{if(row.page?.nextOffset!==null&&row.page?.nextOffset!==undefined)return load(row.page.nextOffset);};
       query.oninput=()=>{row.loadedQuery=null;controls();};query.onkeydown=event=>{if(event.key==='Enter'){event.preventDefault();load(0);}};
-      for(const node of [query,search,status,select,previous,next])container.appendChild(node);
+      for(const node of [query,search,status,select,previous,next])manual.appendChild(node);
       state.mappingRows.push(row);return container;
     });
     $('bindings4').replaceChildren(...rows);
-    $('preview4').textContent=['Прочитано библиотек: '+data.catalogs.length+'. Варианты доступны через поиск и страницы по 100, без исключения выбранных каталогов. Дерево страницы и исходного FRAME не читается.',...data.catalogs.map(l=>l.name+': '+l.componentCount+' компонентов'),...data.warnings,...data.limitations].join('\n');
+    $('preview4').textContent=['Подобрано '+data.recommendationSummary.proposed+' из '+data.recommendationSummary.total+' элементов. Проверьте варианты: '+data.recommendationSummary.review+'. Не найдено: '+data.recommendationSummary.missing+'. Прочитано библиотек: '+data.catalogs.length+'. Дерево страницы и исходного FRAME не читается.',...data.catalogs.map(l=>l.name+': '+l.componentCount+' компонентов'),...data.warnings,...data.limitations].join('\n');
   }
   function bindings(){
-    const out={};for(const select of $('bindings4').querySelectorAll('select'))out[select.dataset.component]=select.value;return out;
+    const out=Object.create(null);for(const select of $('bindings4').querySelectorAll('select'))out[select.dataset.bindingId]=select.value;return out;
   }
   async function canvasAction(stage,command,input,done){
     if(disposed||state.busy)return;
@@ -297,7 +303,7 @@ function mountLabUI({document:doc=globalThis.document,window:win=globalThis.wind
   bind('prepare4','click',()=>{
     if(!state.accepted[3]||state.rootId||state.canvasRevision!==canvasRevision||!state.canvasLibraryLoaded||!canvasLibraryKeys().length)return;
     state.canvasDraft=null;clearMappings();
-    canvasAction(4,'prepare',{plan:state.evidence[3].validation.parsed,frameId:state.frame.id,libraryKeys:canvasLibraryKeys()},result=>{state.canvasDraft=result;mappingPreview(result);$('status4').textContent='Проверьте каждое сопоставление и ограничения перед применением.';});
+    canvasAction(4,'prepare',{plan:state.evidence[3].validation.parsed,frameId:state.frame.id,libraryKeys:canvasLibraryKeys()},result=>{state.canvasDraft=result;mappingPreview(result);$('status4').textContent=result.recommendationSummary.missing?'Есть элементы без подходящего компонента — они отмечены в списке. Остальные предложения готовы.':'Компоненты подобраны. Проверьте предложения и примените; менять каждую позицию вручную не требуется.';});
   });
   bind('apply4','click',()=>{
     if(!state.accepted[3]||!state.canvasDraft||state.rootId)return;

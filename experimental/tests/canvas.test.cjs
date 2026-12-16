@@ -1,15 +1,15 @@
 const {test}=require('node:test');const assert=require('node:assert/strict');
 const {fixture}=require('./helpers/canvas.cjs');
 const {labCreateCanvasRuntime,labCanvasTree}=require('../main.js');
-async function prepared(f,libraryKeys=['lib']){const runtime=labCreateCanvasRuntime(f.api),preview=await runtime.run('prepare',{plan:f.plan,frameId:f.source.id,libraryKeys});const input={draftId:preview.draftId,bindings:Object.fromEntries(preview.choices.map(c=>[c.component,c.selectedKey]))};return {runtime,preview,input};}
+async function prepared(f,libraryKeys=['lib']){const runtime=labCreateCanvasRuntime(f.api),preview=await runtime.run('prepare',{plan:f.plan,frameId:f.source.id,libraryKeys});const input={draftId:preview.draftId,bindings:Object.fromEntries(preview.choices.map(c=>[c.id,c.selectedKey]))};return {runtime,preview,input};}
 async function applied(f=fixture()){const p=await prepared(f);const result=await p.runtime.run('apply',p.input);return {...p,f,result};}
 test('E4 preview reads real candidates without importing or writing; ambiguity remains explicit',async()=>{
   const f=fixture(),before=labCanvasTree(f.page),p=await prepared(f);
-  assert.equal(labCanvasTree(f.page),before);assert.equal(f.imports.length,0);assert.equal(p.preview.choices.length,3);
+  assert.equal(labCanvasTree(f.page),before);assert.equal(f.imports.length,0);assert.equal(p.preview.choices.length,6);
   const read=f.api.getLibraryByKeyAsync;f.api.getLibraryByKeyAsync=async key=>{const data=await read(key);return {componentList:[...data.componentList,{key:'other',name:'TextField',type:'COMPONENT'}]};};
-  const again=await p.runtime.run('prepare',{plan:f.plan,frameId:f.source.id,libraryKeys:['lib']});assert.equal(again.choices.find(c=>c.component==='TextField').selectedKey,'');
+  const again=await p.runtime.run('prepare',{plan:f.plan,frameId:f.source.id,libraryKeys:['lib']});assert.ok(again.choices.find(c=>c.component==='TextField').selectedKey);assert.equal(again.choices.find(c=>c.component==='TextField').confidence,'low');
   await assert.rejects(p.runtime.run('apply',p.input),/Сначала/);
-  await assert.rejects(p.runtime.run('apply',{draftId:again.draftId,bindings:{}}),/Выберите/);
+  await assert.rejects(p.runtime.run('apply',{draftId:again.draftId,bindings:{}}),/Не выбран/);
 });
 test('E4 creates semantic Islands and separate final screens while preserving the original',async()=>{
   const f=fixture(),original=labCanvasTree(f.source),{runtime,result}=await applied(f);
@@ -111,7 +111,7 @@ test('E4 can explicitly select multiple libraries, validates keys and keeps dupl
   f.api.getLibraryByKeyAsync=async key=>{reads.push(key);return {componentList:key==='layout'?[{key:'Island-key',name:'Island',type:'COMPONENT'}]:[{key:key==='fields'?'TextField-key':'another-field',name:'TextField',type:'COMPONENT'}]};};
   const runtime=labCreateCanvasRuntime(f.api);
   const selected=await runtime.run('prepare',{plan:f.plan,frameId:f.source.id,libraryKeys:['fields','layout']});assert.deepEqual(reads,['fields','layout']);assert.equal(selected.choices.find(c=>c.component==='TextField').selectedKey,'TextField-key');
-  const all=await runtime.run('prepare',{plan:f.plan,frameId:f.source.id,libraryKeys:['fields','layout','duplicate']});assert.equal(all.choices.find(c=>c.component==='TextField').selectedKey,'');
+  const all=await runtime.run('prepare',{plan:f.plan,frameId:f.source.id,libraryKeys:['fields','layout','duplicate']});assert.ok(all.choices.find(c=>c.component==='TextField').selectedKey);assert.equal(all.choices.find(c=>c.component==='TextField').confidence,'low');
   for(const libraryKeys of [['missing'],['fields','fields'],'fields'])await assert.rejects(runtime.run('prepare',{plan:f.plan,frameId:f.source.id,libraryKeys}),/библиотек/);
 });
 test('E4 ignores unrelated large page branches and does not enumerate their descendants',async()=>{
@@ -139,7 +139,7 @@ test('E4 prepare, apply and E5 never read the source FRAME children',async()=>{
 });
 test('E4 version probe reads neither the canvas nor library APIs',async()=>{
   const api=new Proxy({},{get(){throw new Error('Probe must not access the document');}});
-  const info=await labCreateCanvasRuntime(api).run('version');assert.equal(info.runtimeRevision,'e4-paged-libs-v5');assert.equal(info.scanScope,'libraries-only');
+  const info=await labCreateCanvasRuntime(api).run('version');assert.equal(info.runtimeRevision,'e4-auto-bindings-v6');assert.equal(info.scanScope,'libraries-only');
 });
 
 test('E4 retains all selected large catalogs and pages the complete candidate index',async()=>{
@@ -167,4 +167,85 @@ test('E4 candidate search validates pages and refuses an obsolete draft',async()
   for(const patch of [{offset:-1},{offset:0.5},{query:'x'.repeat(201)},{query:{}},{component:'Fake'}])await assert.rejects(runtime.run('candidates',{...request,...patch}),/Неверные/);
   const empty=await runtime.run('candidates',{...request,query:'No matching name'});assert.equal(empty.total,0);assert.deepEqual(empty.items,[]);
   await runtime.run('prepare',{plan:f.plan,frameId:f.source.id,libraryKeys:['lib']});await assert.rejects(runtime.run('candidates',request),/устарело/);
+});
+
+test('E4 proposes normal field variants and different final StatusTracker variants per element',async()=>{
+  const f=fixture();
+  const variants=(type,entries)=>({key:type+'-set',name:type,type:'COMPONENT_SET',variants:entries.map(([key,name])=>{
+    const c=new f.Node('COMPONENT',name);c.key=key;c.createInstance=()=>{const n=new f.Node('INSTANCE',name);n.mainComponent=c;f.page.appendChild(n);return n;};f.library.set(key,c);return {key,name,type:'COMPONENT'};
+  })});
+  const fields=variants('TextField',[['field-default','State=Default, Disabled=False, ReadOnly=False'],['field-disabled','State=Disabled'],['field-error','State=Error'],['field-readonly','State=ReadOnly']]);
+  const statuses=variants('StatusTracker',[['status-default','State=Default'],['status-sent','Status=Sent'],['status-error','Status=Error'],['status-success','Status=Success']]);
+  f.api.getLibraryByKeyAsync=async()=>({componentList:[{key:'Island-key',name:'Island',type:'COMPONENT'},fields,statuses]});
+  f.plan.items.find(e=>e.id==='address').description='Поле только для чтения';
+  const {runtime,preview,input}=await prepared(f),proposals=Object.fromEntries(preview.choices.map(c=>[c.id,c]));
+  assert.equal(proposals.name.selectedKey,'field-default');assert.equal(proposals.address.selectedKey,'field-readonly');
+  assert.equal(proposals.success.selectedKey,'status-sent');assert.equal(proposals.failure.selectedKey,'status-error');
+  assert.equal(preview.recommendationSummary.missing,0);assert.match(proposals.failure.reason,/статус соответствует/);assert.equal(f.imports.length,0);
+  const result=await runtime.run('apply',input);
+  assert.equal(f.api.getNodeById(result.snapshot.elements.find(e=>e.id==='failure').nodeId).mainComponent.key,'status-error');
+  assert.equal(f.api.getNodeById(result.snapshot.elements.find(e=>e.id==='success').nodeId).mainComponent.key,'status-sent');
+  assert.equal(result.appliedBindings.find(e=>e.id==='address').key,'field-readonly');
+});
+test('E4 recognizes named component families and proposes an equivalent alternative with a review note',async()=>{
+  const f=fixture();
+  f.api.getLibraryByKeyAsync=async()=>({componentList:[{key:'island',name:'Карточка формы',type:'COMPONENT_SET',variants:[{key:'island-normal',name:'Обычный',type:'COMPONENT'}]},{key:'input',name:'Текстовое поле',type:'COMPONENT_SET',variants:[{key:'input-default',name:'Обычный',type:'COMPONENT'},{key:'input-hover',name:'Hover',type:'COMPONENT'}]},{key:'status',name:'Экран результата',type:'COMPONENT_SET',variants:[{key:'status-created',name:'Created',type:'COMPONENT'},{key:'status-done',name:'Success',type:'COMPONENT'},{key:'status-error',name:'Error',type:'COMPONENT'}]}]});
+  const {preview}=await prepared(f);
+  assert.equal(preview.choices.find(e=>e.id==='name').selectedKey,'input-default');
+  assert.equal(preview.choices.find(e=>e.id==='g1').selectedKey,'island-normal');
+  assert.equal(preview.choices.find(e=>e.id==='success').selectedKey,'status-done');
+  assert.equal(preview.choices.find(e=>e.id==='failure').selectedKey,'status-error');
+  assert.notEqual(preview.choices.find(e=>e.id==='name').confidence,'high');
+});
+test('E4 never proposes an unrelated icon or opposite outcome just to fill a missing binding',async()=>{
+  const f=fixture();f.api.getLibraryByKeyAsync=async()=>({componentList:[{key:'icon',name:'Decorative star',type:'COMPONENT'},{key:'error-set',name:'StatusTracker',type:'COMPONENT_SET',variants:[{key:'error-only',name:'Error',type:'COMPONENT'}]}]});
+  const {preview}=await prepared(f);
+  assert.equal(preview.choices.find(e=>e.id==='name').selectedKey,'');assert.equal(preview.choices.find(e=>e.id==='name').confidence,'missing');
+  assert.equal(preview.choices.find(e=>e.id==='success').selectedKey,'');assert.equal(preview.choices.find(e=>e.id==='failure').selectedKey,'error-only');
+});
+test('E4 proposals are stable across catalog order and preserve manual per-element overrides',async()=>{
+  const f=fixture(),base=f.api.getLibraryByKeyAsync;let reverse=false;
+  f.api.getLibraryByKeyAsync=async key=>{const data=await base(key);const list=data.componentList.concat({key:'other-field',name:'TextField',type:'COMPONENT'});return {componentList:reverse?list.reverse():list};};
+  const {runtime,preview}=await prepared(f);reverse=true;
+  const again=await runtime.run('prepare',{plan:f.plan,frameId:f.source.id,libraryKeys:['lib']});
+  assert.equal(preview.choices.find(e=>e.id==='name').selectedKey,again.choices.find(e=>e.id==='name').selectedKey);assert.equal(again.choices.find(e=>e.id==='name').confidence,'low');
+  const bindings=Object.fromEntries(again.choices.map(e=>[e.id,e.component==='TextField'?'TextField-key':e.selectedKey]));
+  const result=await runtime.run('apply',{draftId:again.draftId,bindings});assert.equal(result.appliedBindings.find(e=>e.id==='name').key,'TextField-key');
+  assert.equal(f.imports.filter(key=>key==='TextField-key').length,1);
+});
+
+test('E4 distinguishes submit/cancel roles and avoids preselected checkbox variants',async()=>{
+  const f=fixture(),base=f.api.getLibraryByKeyAsync;
+  f.plan.items.push({id:'submit',parentId:null,component:'Button',label:'Отправить заявку',requirementIds:['r1']},{id:'cancel',parentId:null,component:'Button',label:'Отмена',requirementIds:['r1']},{id:'consent',parentId:'g1',component:'Checkbox',label:'Согласие',requirementIds:['r1']});
+  f.api.getLibraryByKeyAsync=async key=>({componentList:(await base(key)).componentList.filter(c=>c.name!=='Button').concat(
+    {key:'buttons',name:'Button',type:'COMPONENT_SET',variants:[{key:'primary',name:'Type=Primary, State=Default',type:'COMPONENT'},{key:'secondary',name:'Type=Secondary, State=Default',type:'COMPONENT'},{key:'disabled',name:'Type=Primary, Disabled=True',type:'COMPONENT'}]},
+    {key:'checks',name:'Checkbox',type:'COMPONENT_SET',variants:[{key:'checked',name:'State=Default, Checked=True',type:'COMPONENT'},{key:'unchecked',name:'State=Default, Checked=False',type:'COMPONENT'}]})});
+  const {preview}=await prepared(f),choices=Object.fromEntries(preview.choices.map(e=>[e.id,e]));
+  assert.equal(choices.submit.selectedKey,'primary');assert.equal(choices.cancel.selectedKey,'secondary');assert.equal(choices.consent.selectedKey,'unchecked');
+});
+test('E4 outcome proposals work for different domains without importing unrelated business rules',async()=>{
+  for(const domain of ['Доставка','Бронирование оборудования']){
+    const f=fixture(),base=f.api.getLibraryByKeyAsync;
+    f.plan.groups[0].title=domain;f.plan.items.find(e=>e.id==='success').label='Подтверждено';f.plan.items.find(e=>e.id==='failure').label='Отказано';
+    f.api.getLibraryByKeyAsync=async key=>({componentList:(await base(key)).componentList.filter(c=>c.name!=='StatusTracker').concat({key:'statuses',name:'StatusTracker',type:'COMPONENT_SET',variants:[{key:'ok',name:'Success',type:'COMPONENT'},{key:'error',name:'Error',type:'COMPONENT'}]})});
+    const {preview}=await prepared(f);assert.equal(preview.choices.find(e=>e.id==='success').selectedKey,'ok');assert.equal(preview.choices.find(e=>e.id==='failure').selectedKey,'error');
+  }
+});
+
+test('E4 allows manual correction of inferred component names without weakening canonical type checks',async()=>{
+  const f=fixture(),base=f.api.getLibraryByKeyAsync,imported=f.api.importComponentByKeyAsync;
+  f.api.getLibraryByKeyAsync=async key=>({componentList:(await base(key)).componentList.concat({key:'generic',name:'Generic Text',type:'COMPONENT'})});
+  f.api.importComponentByKeyAsync=async key=>key==='generic'?f.library.get('TextField-key'):imported(key);
+  const {runtime,preview,input}=await prepared(f);
+  const found=await runtime.run('candidates',{draftId:preview.draftId,component:'TextField',query:'Generic'});assert.equal(found.items[0].key,'generic');
+  input.bindings.name='generic';const result=await runtime.run('apply',input);assert.equal(result.appliedBindings.find(e=>e.id==='name').key,'generic');
+  await runtime.run('rollback');const again=await runtime.run('prepare',{plan:f.plan,frameId:f.source.id,libraryKeys:['lib']});
+  const invalid=Object.fromEntries(again.choices.map(e=>[e.id,e.selectedKey]));invalid.name='Island-key';await assert.rejects(runtime.run('apply',{draftId:again.draftId,bindings:invalid}),/не соответствует/);
+});
+
+test('E4 recognizes Input type metadata encoded in variant names',async()=>{
+  const f=fixture(),base=f.api.getLibraryByKeyAsync;
+  f.plan.items.push({id:'quantity',parentId:'g2',component:'NumberField',label:'Количество',requirementIds:['r2']});
+  f.api.getLibraryByKeyAsync=async key=>({componentList:(await base(key)).componentList.filter(c=>c.name!=='TextField').concat({key:'inputs',name:'Input',type:'COMPONENT_SET',variants:[{key:'text-input',name:'Type=Text, State=Default',type:'COMPONENT'},{key:'number-input',name:'Type=Number, State=Default',type:'COMPONENT'},{key:'bad-input',name:'Type=Number, State=Error',type:'COMPONENT'}]})});
+  const {preview}=await prepared(f);assert.equal(preview.choices.find(e=>e.id==='name').selectedKey,'text-input');assert.equal(preview.choices.find(e=>e.id==='quantity').selectedKey,'number-input');
 });

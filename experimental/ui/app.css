@@ -19,3 +19,5 @@ textarea.code{font:12px/1.5 ui-monospace,monospace}
 
 #canvasLibrary input[type="checkbox"]{width:auto;margin-right:8px}
 fieldset{border:1px solid #d5dbe1;border-radius:6px;margin:12px 0;padding:12px}
+
+#bindings4{overflow-wrap:anywhere}
