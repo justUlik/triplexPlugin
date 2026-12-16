@@ -199,7 +199,7 @@ test('real main and built React UI complete E4→E5→E6→E5→E7 and block sta
   ui.setReply(req);await click(ui,'run2');input(ui.win,'review','Проверены все поля');await click(ui,'accept2');
   ui.setReply(f.plan);await click(ui,'run3');await click(ui,'accept3');
   ui.$('canvasLibraries').click();await until(()=>ui.$('canvasLibrary').querySelectorAll('input').length===3);
-  assert.match(ui.$('canvasRuntimeStatus').textContent,/main: e4-explicit-libs-v4/);
+  assert.match(ui.$('canvasRuntimeStatus').textContent,/main: e4-paged-libs-v5/);
   assert.equal(ui.$('prepare4').disabled,true);assert.equal(ui.$('canvasLibrary').querySelectorAll('input:checked').length,0);
   ui.$('canvasSelectAll').click();assert.equal(ui.$('canvasLibrary').querySelectorAll('input:checked').length,3);
   ui.$('canvasSelectNone').click();assert.equal(ui.$('prepare4').disabled,true);
@@ -231,4 +231,29 @@ test('E4 reports an old main before scanning or requesting catalogs',async t=>{
   await click(ui,'canvasLibraries');
   assert.equal(messages.length,1);assert.equal(messages[0].command,'version');assert.match(ui.$('status4').textContent,/Версии E4 не совпадают/);assert.match(ui.$('canvasRuntimeStatus').textContent,/версия не подтверждена/);assert.equal(ui.$('prepare4').disabled,true);
   assert.equal(ui.sent.filter(m=>m.type==='labListLibraries').length,0);assert.deepEqual(ui.errors,[]);
+});
+
+test('E4 UI searches and pages candidates while preserving the chosen component across pages',async t=>{
+  const ui=await rendered();t.after(()=>ui.dom.window.close());
+  const {fixture}=require('./helpers/canvas.cjs'),f=fixture();let catalogReads=0;
+  const api={...f.api,showUI(){},ui:{postMessage:message=>ui.win.dispatchEvent(new ui.win.MessageEvent('message',{source:ui.win.parent,data:{pluginMessage:message}}))},
+    getLibraryByKeyAsync:async()=>{catalogReads++;return {componentList:[...f.library.values()].map(c=>({key:c.key,name:c.name,type:'COMPONENT'})).concat([{key:'other-field',name:'TextField',type:'COMPONENT'}],Array.from({length:250},(_,i)=>({key:'u-'+i,name:'Unmapped '+i,type:'COMPONENT'})))};},
+    importComponentByKeyAsync:async key=>key.startsWith('u-')?f.library.get('TextField-key'):f.library.get(key)};
+  vm.runInNewContext(fs.readFileSync(path.join(root,'main.js'),'utf8'),{pixso:api,__html__:''});ui.win.postMessage=data=>api.ui.onmessage(data.pluginMessage);
+  await pass0(ui);await click(ui,'selectFrame');input(ui.win,'task','Получатель, адрес и исходы');
+  ui.setReply({requirements:['Получатель','Адрес','Исходы'].map((text,i)=>({id:'r'+(i+1),kind:'field',text,sourceRefs:['brief']})),questions:[]});
+  await click(ui,'run2');input(ui.win,'review','Проверено');await click(ui,'accept2');ui.setReply(f.plan);await click(ui,'run3');await click(ui,'accept3');
+  ui.$('canvasLibraries').click();await until(()=>ui.$('canvasLibrary').querySelectorAll('input').length===1);ui.$('canvasSelectAll').click();
+  await click(ui,'prepare4');assert.equal(ui.$('apply4').disabled,true);
+  const row=[...ui.$('bindings4').querySelectorAll('fieldset')].find(n=>n.querySelector('legend').textContent==='TextField');
+  const query=row.querySelector('input'),select=row.querySelector('select'),[search,previous,next]=row.querySelectorAll('button');
+  const press=async button=>{button.click();await until(()=>!ui.$('health').disabled);};
+  const calls=ui.runnerCalls;
+  await press(search);assert.ok(select.options.length<=101);assert.equal(previous.disabled,true);assert.match(row.querySelector('p').textContent,/Найдено: 252/);
+  await press(next);select.value='u-150';select.dispatchEvent(new ui.win.Event('change'));assert.equal(select.value,'u-150');
+  await press(next);assert.equal(select.value,'u-150');assert.equal(next.disabled,true);assert.ok(select.options.length<=102);
+  query.value='Unmapped 249';query.dispatchEvent(new ui.win.Event('input'));await press(search);assert.equal(select.value,'u-150');assert.ok([...select.options].some(o=>o.value==='u-249'));
+  query.value='No matching result';query.dispatchEvent(new ui.win.Event('input'));await press(search);assert.equal(select.value,'u-150');assert.match(row.querySelector('p').textContent,/Совпадений нет/);
+  assert.equal(catalogReads,1);assert.equal(ui.runnerCalls,calls);assert.equal(ui.$('apply4').disabled,false);
+  await click(ui,'apply4');assert.equal(f.page.children.length,2);assert.deepEqual(ui.errors,[]);
 });

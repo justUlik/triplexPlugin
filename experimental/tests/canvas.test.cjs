@@ -102,7 +102,7 @@ test('E4 aggregates several libraries and applies components from different cata
   f.api.getLibraryByKeyAsync=async key=>{reads.push(key);return {componentList:catalogs[key].map(k=>({key:k,name:f.library.get(k).name,type:'COMPONENT'}))};};
   const {runtime,preview,input}=await prepared(f,['fields','layout','statuses']);
   assert.deepEqual(reads,['fields','layout','statuses']);assert.equal(preview.catalogs.length,3);
-  assert.equal(preview.choices.find(c=>c.component==='TextField').candidates[0].libraries[0].name,'Fields');
+  assert.equal(preview.choices.find(c=>c.component==='TextField').selectedCandidate.libraryKeys[0],'fields');
   const result=await runtime.run('apply',input);assert.equal(result.created,true);assert.ok(f.imports.includes('Island-key'));assert.ok(f.imports.includes('StatusTracker-key'));
 });
 test('E4 can explicitly select multiple libraries, validates keys and keeps duplicates ambiguous',async()=>{
@@ -139,5 +139,32 @@ test('E4 prepare, apply and E5 never read the source FRAME children',async()=>{
 });
 test('E4 version probe reads neither the canvas nor library APIs',async()=>{
   const api=new Proxy({},{get(){throw new Error('Probe must not access the document');}});
-  const info=await labCreateCanvasRuntime(api).run('version');assert.equal(info.runtimeRevision,'e4-explicit-libs-v4');assert.equal(info.scanScope,'libraries-only');
+  const info=await labCreateCanvasRuntime(api).run('version');assert.equal(info.runtimeRevision,'e4-paged-libs-v5');assert.equal(info.scanScope,'libraries-only');
+});
+
+test('E4 retains all selected large catalogs and pages the complete candidate index',async()=>{
+  const f=fixture(),reads=[],keys=['a','b','c'];
+  f.api.getLibraryListAsync=async()=>keys.map(key=>({key,name:'Library '+key,subscribed:true}));
+  f.api.getLibraryByKeyAsync=async library=>{
+    reads.push(library);
+    const base=[...f.library.values()].map(c=>({key:c.key,name:c.name,type:'COMPONENT'}));
+    const extra=Array.from({length:2200},(_,i)=>({key:library+'-'+i,name:library==='c'&&i===2199?'Особый инвестиционный ввод':'Unmapped '+library+' '+i+' '+ 'x'.repeat(100),type:'COMPONENT'}));
+    return {componentList:base.concat(extra)};
+  };
+  const {runtime,preview,input}=await prepared(f,keys);
+  assert.deepEqual(reads,keys);assert.equal(preview.catalogs.length,3);assert.ok(JSON.stringify(preview).length<10000);
+  assert.ok(preview.choices.find(c=>c.component==='TextField').candidateCount>6000);
+  assert.ok(preview.choices.every(c=>!Object.hasOwn(c,'candidates')));
+  const request={draftId:preview.draftId,component:'TextField'};
+  const first=await runtime.run('candidates',request);assert.equal(first.items.length,100);assert.equal(first.nextOffset,100);
+  const last=await runtime.run('candidates',{...request,offset:Math.floor((first.total-1)/100)*100});assert.ok(last.items.some(c=>c.key==='c-2199'));assert.equal(last.nextOffset,null);
+  const found=await runtime.run('candidates',{...request,query:'инвестиционный'});assert.equal(found.total,1);assert.equal(found.items[0].key,'c-2199');assert.deepEqual(found.items[0].libraryKeys,['c']);
+  const inLibrary=await runtime.run('candidates',{...request,query:'Library b'});assert.ok(inLibrary.total>=2200);
+  assert.deepEqual(reads,keys);assert.equal((await runtime.run('apply',input)).created,true);
+});
+test('E4 candidate search validates pages and refuses an obsolete draft',async()=>{
+  const f=fixture(),{runtime,preview}=await prepared(f),request={draftId:preview.draftId,component:'TextField'};
+  for(const patch of [{offset:-1},{offset:0.5},{query:'x'.repeat(201)},{query:{}},{component:'Fake'}])await assert.rejects(runtime.run('candidates',{...request,...patch}),/Неверные/);
+  const empty=await runtime.run('candidates',{...request,query:'No matching name'});assert.equal(empty.total,0);assert.deepEqual(empty.items,[]);
+  await runtime.run('prepare',{plan:f.plan,frameId:f.source.id,libraryKeys:['lib']});await assert.rejects(runtime.run('candidates',request),/устарело/);
 });

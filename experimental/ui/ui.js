@@ -11,9 +11,9 @@ function mountLabUI({document:doc=globalThis.document,window:win=globalThis.wind
   const schedule=(callback,delay)=>{const id=setTimeout(()=>{timers.delete(id);if(!disposed)callback();},delay);timers.add(id);return id;};
   const cancelTimer=id=>{clearTimeout(id);timers.delete(id);};
   const bind=(id,event,handler)=>{const target=$(id),key='on'+event,previous=target[key];target[key]=handler;handlers.push(()=>{if(target[key]===handler)target[key]=previous;});};
-  const state = {busy:false,accepted:Array(8).fill(false),valid:Array(8).fill(false),evidence:Array(8).fill(null),canvasPending:null,canvasDraft:null,canvasRevision:null,canvasLibraryLoaded:false,rootId:null,snapshot:null,frame:null,frameEvidence:null,frameRequest:null,records:[],pending:null,pendingLibrary:null,libraryRequest:null,libraryCount:0,sequence:0,recordSequence:0};
+  const state = {busy:false,accepted:Array(8).fill(false),valid:Array(8).fill(false),evidence:Array(8).fill(null),canvasPending:null,canvasDraft:null,mappingRows:[],canvasRevision:null,canvasLibraryLoaded:false,rootId:null,snapshot:null,frame:null,frameEvidence:null,frameRequest:null,records:[],pending:null,pendingLibrary:null,libraryRequest:null,libraryCount:0,sequence:0,recordSequence:0};
   const uiLibraryProtocol='libraries-v2';
-  const canvasRevision='e4-explicit-libs-v4';
+  const canvasRevision='e4-paged-libs-v5';
   let libraryTimer;
   let inspectionTimer;
   $('status0').textContent='Ещё не проверено.';
@@ -27,7 +27,7 @@ function mountLabUI({document:doc=globalThis.document,window:win=globalThis.wind
   for(let i=4;i<8;i++)$('status'+i).textContent='Сначала завершите предыдущий шаг.';
   $('canvasRuntimeStatus').textContent='UI: '+canvasRevision+' · main: ещё не проверен.';
   $('canvasLibraryStatus').textContent='Загрузите список и отметьте нужные библиотеки галочками.';
-  $('canvasLibrary').replaceChildren();$('bindings4').replaceChildren();
+  $('canvasLibrary').replaceChildren();clearMappings();
   $('notice').textContent='';$('promptTitle').textContent='Prompt';
   const show = (message,error=false) => { $('notice').textContent=message;$('notice').className=error?'error':''; };
   function controls() {
@@ -46,6 +46,7 @@ function mountLabUI({document:doc=globalThis.document,window:win=globalThis.wind
     $('prepare4').disabled=state.busy||Boolean(state.libraryRequest)||!state.accepted[3]||Boolean(state.rootId)||state.canvasRevision!==canvasRevision||!state.canvasLibraryLoaded||!canvasLibraryKeys().length;
     const selects=$('bindings4').querySelectorAll?.('select')||[];
     for(const select of selects)select.disabled=state.busy;
+    for(const row of state.mappingRows){const inactive=state.busy||state.canvasDraft?.draftId!==row.draftId;row.query.disabled=row.search.disabled=row.select.disabled=inactive;row.previous.disabled=inactive||row.loadedQuery===null||!row.page||row.page.offset===0;row.next.disabled=inactive||row.loadedQuery===null||!row.page||row.page.nextOffset===null;}
     $('apply4').disabled=state.busy||!state.accepted[3]||!state.canvasDraft||Boolean(state.rootId)||!selects.length||[...selects].some(s=>!s.value);
     $('rollback4').disabled=state.busy||!state.rootId;
     $('audit5').disabled=state.busy||!state.accepted[4];
@@ -62,7 +63,7 @@ function mountLabUI({document:doc=globalThis.document,window:win=globalThis.wind
     if(from<=1)$('status1').textContent='E1 нужно прочитать и принять заново.';
     if(from<=2)$('status2').textContent='E2 нужно проверить и принять для актуальной задачи.';
     if(from<=3){$('status3').textContent='План E3 нужно получить и принять заново.';$('formPlan').textContent='';}
-    if(from<=4){state.canvasDraft=null;$('bindings4').replaceChildren();$('preview4').textContent='';$('status4').textContent=state.rootId?'Для другого плана сначала откатите предыдущий результат E4.':'Сначала примите E3.';}
+    if(from<=4){state.canvasDraft=null;clearMappings();$('preview4').textContent='';$('status4').textContent=state.rootId?'Для другого плана сначала откатите предыдущий результат E4.':'Сначала примите E3.';}
     if(from<=5){state.snapshot=null;$('auditPreview5').textContent='';$('review5').value='';$('revisionTarget').replaceChildren();$('status5').textContent='Прочитайте и закрепите актуальный макет.';}
     if(from<=6){$('revisionPreview6').textContent='';$('status6').textContent='Для правки нужен закреплённый E5.';}
     if(from<=7){$('flowPreview7').textContent='';$('status7').textContent='Граф нужно получить и принять для актуального снимка.';}
@@ -74,7 +75,7 @@ function mountLabUI({document:doc=globalThis.document,window:win=globalThis.wind
   }
   function canvasLibrariesChanged(){
     if(disposed||state.busy)return;
-    state.canvasDraft=null;$('bindings4').replaceChildren();
+    state.canvasDraft=null;clearMappings();
     const count=canvasLibraryKeys().length;
     $('canvasLibraryStatus').textContent='Отмечено библиотек: '+count+(count?'. Будут прочитаны только они.':'. Выберите хотя бы одну.');
     $('status4').textContent='После выбора библиотек подготовьте сопоставление заново.';
@@ -95,7 +96,7 @@ function mountLabUI({document:doc=globalThis.document,window:win=globalThis.wind
     }
     $('canvasLibrary').replaceChildren(...canvasOptions);
     state.canvasLibraryLoaded=true;
-    if(JSON.stringify(canvasCurrent)!==JSON.stringify(canvasLibraryKeys())){state.canvasDraft=null;$('bindings4').replaceChildren();}
+    if(JSON.stringify(canvasCurrent)!==JSON.stringify(canvasLibraryKeys())){state.canvasDraft=null;clearMappings();}
     $('canvasLibraryStatus').textContent=choices.size?'Получено библиотек: '+choices.size+'. Отметьте нужные галочками.':'Pixso вернул пустой список библиотек.';
     const options=[auto];
     for(const [key,name] of choices){const option=doc.createElement('option');option.value=key;option.textContent=counts.get(name)>1?name+' ('+key+')':name;options.push(option);}
@@ -222,16 +223,46 @@ function mountLabUI({document:doc=globalThis.document,window:win=globalThis.wind
     $('revisionTarget').replaceChildren(...options);
     $('auditPreview5').textContent=snapshot.elements.map(e=>e.id+' · '+e.component+' · '+e.label+(e.visible?'':' (скрыт)')).join('\n')+'\n\nОграничения:\n'+snapshot.limitations.join('\n');
   }
+  function clearMappings(){state.mappingRows=[];$('bindings4').replaceChildren();}
   function mappingPreview(data){
-    const rows=data.choices.map(row=>{
-      const label=doc.createElement('label');label.textContent=row.component;
-      const select=doc.createElement('select');select.dataset.component=row.component;
-      const blank=doc.createElement('option');blank.value='';blank.textContent='Выберите компонент';select.appendChild(blank);
-      for(const c of row.candidates){const o=doc.createElement('option');o.value=c.key;o.textContent=c.label+' · '+(c.libraries?.length?c.libraries.map(l=>l.name+' ['+l.key+']').join(', '):'выбранный FRAME')+(c.knowledgeName?' · '+c.knowledgeName:'');select.appendChild(o);}
-      select.value=row.selectedKey;select.onchange=()=>controls();label.appendChild(select);return label;
+    clearMappings();
+    const catalogs=new Map(data.catalogs.map(l=>[l.key,l.name]));
+    const describe=c=>c.label+' · '+c.libraryKeys.map(key=>(catalogs.get(key)||key)+' ['+key+']').join(', ')+(c.knowledgeName?' · '+c.knowledgeName:'');
+    const rows=data.choices.map(choice=>{
+      const container=doc.createElement('fieldset'),legend=doc.createElement('legend');legend.textContent=choice.component;container.appendChild(legend);
+      const query=doc.createElement('input');query.type='search';query.maxLength=200;query.placeholder='Поиск по названию, ключу или библиотеке';query.setAttribute('aria-label','Поиск '+choice.component);
+      const search=doc.createElement('button');search.textContent='Найти варианты';
+      const previous=doc.createElement('button');previous.textContent='Предыдущие 100';
+      const next=doc.createElement('button');next.textContent='Следующие 100';
+      const status=doc.createElement('p');status.setAttribute('role','status');status.textContent='Доступно кандидатов: '+choice.candidateCount+'. Точных совпадений: '+choice.exactCount+'. Для просмотра нажмите «Найти варианты».';
+      const select=doc.createElement('select');select.dataset.component=choice.component;select.setAttribute('aria-label','Компонент '+choice.component);
+      const row={select,query,search,previous,next,status,selected:choice.selectedCandidate,page:null,loadedQuery:null,draftId:data.draftId};
+      function options(items){
+        const blank=doc.createElement('option');blank.value='';blank.textContent='Выберите компонент';
+        const available=new Map(items.map(c=>[c.key,c]));if(row.selected)available.set(row.selected.key,row.selected);
+        select.replaceChildren(blank,...[...available.values()].map(c=>{const o=doc.createElement('option');o.value=c.key;o.textContent=describe(c);return o;}));
+        select.value=row.selected?.key||'';
+        select.onchange=()=>{if(disposed||state.busy)return;row.selected=available.get(select.value)||null;controls();};
+      }
+      options([]);
+      async function load(offset){
+        if(disposed||state.busy||state.canvasDraft?.draftId!==row.draftId)return;
+        state.busy=true;controls();status.textContent='Ищу варианты в выбранных библиотеках…';
+        try{
+          const page=await canvas('candidates',{draftId:row.draftId,component:choice.component,query:query.value.trim(),offset});
+          if(disposed||state.canvasDraft?.draftId!==row.draftId)return;
+          row.page=page;row.loadedQuery=query.value.trim();options(page.items);
+          status.textContent=page.total?'Найдено: '+page.total+'. Показаны '+(page.items.length?page.offset+1:0)+'–'+(page.offset+page.items.length)+'. Выбранный компонент сохраняется при смене страницы.':'Совпадений нет. Измените поиск; текущий выбор сохранён.';
+        }catch(error){if(disposed)return;status.textContent=error.message;show(error.message,true);}
+        finally{if(!disposed){state.busy=false;controls();}}
+      }
+      search.onclick=()=>load(0);previous.onclick=()=>load(Math.max(0,(row.page?.offset||0)-100));next.onclick=()=>{if(row.page?.nextOffset!==null&&row.page?.nextOffset!==undefined)return load(row.page.nextOffset);};
+      query.oninput=()=>{row.loadedQuery=null;controls();};query.onkeydown=event=>{if(event.key==='Enter'){event.preventDefault();load(0);}};
+      for(const node of [query,search,status,select,previous,next])container.appendChild(node);
+      state.mappingRows.push(row);return container;
     });
     $('bindings4').replaceChildren(...rows);
-    $('preview4').textContent=['Прочитано библиотек: '+(data.catalogs?.length||0)+'. Дерево страницы и исходного FRAME не читается.',...(data.catalogs||[]).map(l=>l.name+': '+l.componentCount+' компонентов'),...data.warnings,...data.limitations].join('\n');
+    $('preview4').textContent=['Прочитано библиотек: '+data.catalogs.length+'. Варианты доступны через поиск и страницы по 100, без исключения выбранных каталогов. Дерево страницы и исходного FRAME не читается.',...data.catalogs.map(l=>l.name+': '+l.componentCount+' компонентов'),...data.warnings,...data.limitations].join('\n');
   }
   function bindings(){
     const out={};for(const select of $('bindings4').querySelectorAll('select'))out[select.dataset.component]=select.value;return out;
@@ -248,7 +279,7 @@ function mountLabUI({document:doc=globalThis.document,window:win=globalThis.wind
   }
   bind('canvasLibraries','click',async()=>{
     if(disposed||state.busy||state.libraryRequest)return;
-    state.busy=true;state.canvasRevision=null;state.canvasLibraryLoaded=false;state.canvasDraft=null;$('bindings4').replaceChildren();controls();
+    state.busy=true;state.canvasRevision=null;state.canvasLibraryLoaded=false;state.canvasDraft=null;clearMappings();controls();
     $('canvasRuntimeStatus').textContent='UI: '+canvasRevision+' · проверяю main.js…';
     let ready=false;
     try{
@@ -265,7 +296,7 @@ function mountLabUI({document:doc=globalThis.document,window:win=globalThis.wind
   bind('canvasSelectNone','click',()=>{if(disposed||state.busy)return;for(const checkbox of $('canvasLibrary').querySelectorAll('input'))checkbox.checked=false;canvasLibrariesChanged();});
   bind('prepare4','click',()=>{
     if(!state.accepted[3]||state.rootId||state.canvasRevision!==canvasRevision||!state.canvasLibraryLoaded||!canvasLibraryKeys().length)return;
-    state.canvasDraft=null;$('bindings4').replaceChildren();
+    state.canvasDraft=null;clearMappings();
     canvasAction(4,'prepare',{plan:state.evidence[3].validation.parsed,frameId:state.frame.id,libraryKeys:canvasLibraryKeys()},result=>{state.canvasDraft=result;mappingPreview(result);$('status4').textContent='Проверьте каждое сопоставление и ограничения перед применением.';});
   });
   bind('apply4','click',()=>{

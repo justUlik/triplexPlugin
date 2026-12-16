@@ -1319,7 +1319,7 @@ function labCanvasTree(node){
   if(result.length>1000000)throw new Error('Снимок холста превышает 1 МБ.');
   return result;
 }
-const labCanvasProtocol='e4-explicit-libs-v4';
+const labCanvasProtocol='e4-paged-libs-v5';
 function labCanvasReference(node){
   // E4 uses the FRAME as a position/size reference, never as a tree to inspect.
   return JSON.stringify({id:node.id,type:node.type,name:node.name,parentId:node.parent?.id,removed:node.removed,locked:node.locked,x:node.x,y:node.y,width:node.width,height:node.height,absoluteTransform:node.absoluteTransform});
@@ -1381,10 +1381,28 @@ function labCreateCanvasRuntime(api){
     }
     sourceCurrent(d);
     const types=[...new Set([...d.plan.groups.filter(g=>g.component).map(g=>g.component),...d.plan.items.map(i=>i.component)])];
-    d.candidates=candidates;draft=d;
-    const choices=types.map(component=>{const exact=[...candidates.values()].filter(c=>c.knowledgeName===component);return {component,selectedKey:exact.length===1?exact[0].key:'',candidates:[...candidates.values()].filter(c=>!c.knowledgeName||c.knowledgeName===component).map(({key,label,source,knowledgeName,libraries})=>({key,label,source,knowledgeName,libraries})).sort((a,b)=>Number(b.knowledgeName===component)-Number(a.knowledgeName===component))};});
-    if(JSON.stringify(choices).length>500000){draft=null;throw new Error('Список сопоставлений E4 превышает 500000 символов. Выберите нужные библиотеки в E4, исключив ненужные каталоги. Данные не обрезаны.');}
+    d.candidates=candidates;d.types=types;draft=d;
+    const unknownCount=[...candidates.values()].filter(c=>!c.knowledgeName).length;
+    const choices=types.map(component=>{
+      const exact=[...candidates.values()].filter(c=>c.knowledgeName===component);
+      return {component,selectedKey:exact.length===1?exact[0].key:'',selectedCandidate:exact.length===1?candidateSummary(exact[0]):null,exactCount:exact.length,candidateCount:exact.length+unknownCount};
+    });
     return {draftId:d.id,frameId:frame.id,choices,warnings,catalogs,runtimeRevision:labCanvasProtocol,scanScope:'libraries-only',scannedNodes:0,limitations:['Island создаётся из выбранного компонента с отсоединением экземпляра и заменой его содержимого.','Подписи и пояснения размещаются отдельными текстовыми слоями рядом с экземплярами. Варианты, required и options остаются в плане; интерактивность и бизнес-правила не исполняются.','Каждый StatusTracker размещается на отдельном экране результата. Исходный FRAME сохраняется.','Откат и реестр доступны в текущем сеансе плагина.']};
+  }
+  function candidateSummary(c){return {key:c.key,label:c.label,knowledgeName:c.knowledgeName,libraryKeys:c.libraries.map(l=>l.key)};}
+  function candidatePage(input){
+    const d=draft;
+    if(!d||input.draftId!==d.id)throw new Error('Сопоставление устарело. Подготовьте E4 заново.');
+    const query=input.query===undefined?'':input.query,offset=input.offset===undefined?0:input.offset;
+    if(!d.types.includes(input.component)||typeof query!=='string'||query.length>200||!Number.isSafeInteger(offset)||offset<0)throw new Error('Неверные параметры поиска компонентов E4.');
+    const needle=query.trim().toLowerCase(),exact=[],unknown=[];
+    for(const c of d.candidates.values()){
+      if(c.knowledgeName&&c.knowledgeName!==input.component)continue;
+      if(needle&&![c.label,c.key,c.knowledgeName||'',...c.libraries.flatMap(l=>[l.name,l.key])].some(v=>v.toLowerCase().includes(needle)))continue;
+      (c.knowledgeName===input.component?exact:unknown).push(c);
+    }
+    const matching=exact.concat(unknown),pageSize=100;
+    return {draftId:d.id,component:input.component,query,offset,pageSize,total:matching.length,nextOffset:offset+pageSize<matching.length?offset+pageSize:null,items:matching.slice(offset,offset+pageSize).map(candidateSummary)};
   }
   async function apply(input){
     const d=draft;
@@ -1479,7 +1497,7 @@ function labCreateCanvasRuntime(api){
   }
   return {async run(command,input={}){
     if(busy)throw new Error('Операция с холстом уже выполняется.');busy=true;
-    try{if(command==='version')return {runtimeRevision:labCanvasProtocol,librarySelection:'explicit-multiple',scanScope:'libraries-only'};if(command==='prepare')return await prepare(input);if(command==='apply')return await apply(input);if(command==='audit')return audit();if(command==='pin')return pin(input);if(command==='current')return current(input);if(command==='rollback')return rollback();if(command==='revise')return await revise(input);throw new Error('Неизвестная операция холста.');}
+    try{if(command==='version')return {runtimeRevision:labCanvasProtocol,librarySelection:'explicit-multiple',scanScope:'libraries-only'};if(command==='prepare')return await prepare(input);if(command==='candidates')return candidatePage(input);if(command==='apply')return await apply(input);if(command==='audit')return audit();if(command==='pin')return pin(input);if(command==='current')return current(input);if(command==='rollback')return rollback();if(command==='revise')return await revise(input);throw new Error('Неизвестная операция холста.');}
     finally{busy=false;}
   }};
 }

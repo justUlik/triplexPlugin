@@ -49,7 +49,8 @@ export default function App() {
         <button id="canvasSelectAll">Отметить все</button><button id="canvasSelectNone">Снять выбор</button>
       </fieldset>
       <p className="hint">Без отмеченных библиотек E4 не запускается. Читаются только выбранные каталоги. Дерево страницы и содержимое исходного FRAME не сканируются.</p>
-      <button id="prepare4">3. Подготовить сопоставление</button><div id="bindings4" />
+      <button id="prepare4">3. Подготовить сопоставление</button>
+      <p className="hint">В каждом типе компонента есть поиск по названию, ключу и библиотеке. Варианты загружаются страницами по 100; выбор сохраняется при поиске и переходе между страницами.</p><div id="bindings4" />
       <button id="apply4" className="primary">Применить выбранные компоненты</button><button id="rollback4">Откатить результат E4</button>
       <p id="status4" role="status" /><pre id="preview4" />
     </section>
