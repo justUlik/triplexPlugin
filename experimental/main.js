@@ -1277,16 +1277,50 @@ async function labInspect(api, {libraryKey} = {}) {
   return result;
 }
 // E4–E6 canvas runtime. All mutable state belongs to this plugin session.
+// Semantic presentation contract shared with the bridge via the CommonJS export.
+function labValidatePresentation(plan){
+  const roles=['page-title','section-title','readonly','field','paragraph','primary-action','secondary-action','signature-code','content'];
+  const templates=['stacked-form','form-with-signature-panel'];
+  const v2=plan.schemaVersion===2;
+  if(plan.schemaVersion!==undefined&&!v2)throw new Error('Неизвестная версия плана E3. Пересоздайте E3.');
+  if(v2&&!templates.includes(plan.composition)||plan.composition!==undefined&&!templates.includes(plan.composition))throw new Error('Неизвестная композиция E3.');
+  const groups=new Map(plan.groups.map(g=>[g.id,g]));
+  function screen(e,seen=new Set()){
+    if(seen.has(e.id))throw new Error('Цикл групп E3.');seen.add(e.id);
+    const p=groups.get(e.parentId);return e.screen||(p?screen(p,seen):'form');
+  }
+  const pageTitles=new Set();
+  for(const e of [...plan.groups,...plan.items]){
+    if(e.order!==undefined&&(!Number.isSafeInteger(e.order)||e.order<0||e.order>10000)||v2&&e.order===undefined)throw new Error('Нужен корректный order E3: '+e.id+'.');
+    if(v2&&e.parentId===null&&!e.screen)throw new Error('Укажите screen для верхнего блока E3: '+e.id+'.');
+    if(e.layout!==undefined&&!['stack','readonly-grid'].includes(e.layout))throw new Error('Неизвестная раскладка группы E3.');
+  }
+  for(const i of plan.items){
+    if(i.role!==undefined&&!roles.includes(i.role)||v2&&i.component!=='StatusTracker'&&!roles.includes(i.role))throw new Error('Неизвестная или отсутствующая роль E3: '+i.id+'.');
+    const stage=screen(i),role=i.role;
+    if(i.component==='SMSField'&&stage!=='signature')throw new Error('СМС-код требует отдельного screen: signature. Пересоздайте E3.');
+    if(role==='signature-code'&&i.component!=='SMSField'||i.component==='SMSField'&&v2&&role!=='signature-code')throw new Error('Роль signature-code требует SMSField.');
+    if(['primary-action','secondary-action'].includes(role)&&i.component!=='Button'||role==='field'&&!(/Field$/.test(i.component)||/^(Checkbox|Radio|Slider|SegmentedControl|DateRange|MonthYearRange|UploadZone)/.test(i.component)))throw new Error('Роль не соответствует компоненту E3: '+i.id+'.');
+    if(['page-title','section-title','readonly','paragraph'].includes(role)&&!['Text','Title','Caption','CodeText',...(role==='readonly'?['Amount']:[])].includes(i.component))throw new Error('Текстовая роль не соответствует компоненту E3: '+i.id+'.');
+    if(role==='page-title'){
+      if(i.parentId!==null||pageTitles.has(stage))throw new Error('Нужен один заголовок страницы вне карточек на этап.');
+      pageTitles.add(stage);
+    }
+  }
+  for(const g of plan.groups)if(g.layout==='readonly-grid'){
+    if(plan.groups.some(c=>c.parentId===g.id)||plan.items.some(i=>i.parentId===g.id&&i.role!=='readonly'))throw new Error('readonly-grid допускает только readonly-строки.');
+  }
+}
 function labValidateCanvasPlan(plan){
   const obj=v=>v&&typeof v==='object'&&!Array.isArray(v);
   const allowed=(v,ks)=>obj(v)&&Object.keys(v).every(k=>ks.includes(k));
   const txt=(v,n=3000)=>typeof v==='string'&&v.trim()&&v.length<=n;
-  if(!allowed(plan,['groups','items','rules','questions','limitations']))throw new Error('Повреждён план E3.');
+  if(!allowed(plan,['schemaVersion','composition','groups','items','rules','questions','limitations']))throw new Error('Повреждён план E3.');
   for(const k of ['groups','items','rules'])if(!Array.isArray(plan[k])||plan[k].length>256)throw new Error('План E3 превышает лимит или повреждён.');
   for(const k of ['questions','limitations'])if(!Array.isArray(plan[k])||plan[k].length>256||plan[k].some(v=>!txt(v,12000)))throw new Error('Некорректные вопросы/ограничения E3.');
   if(!plan.items.length)throw new Error('План E3 пуст.');
   const ids=new Set(),parents=new Map(),types=new Set(labTriplexKnowledge.components.map(c=>c.name));
-  for(const [list,ks] of [[plan.groups,['id','parentId','title','component','screen','requirementIds']],[plan.items,['id','parentId','label','component','description','required','options','value','screen','requirementIds']]])for(const e of list){
+  for(const [list,ks] of [[plan.groups,['id','parentId','title','component','screen','order','layout','requirementIds']],[plan.items,['id','parentId','label','component','description','required','options','value','screen','role','order','requirementIds']]])for(const e of list){
     if(!allowed(e,ks)||!txt(e.id,128)||ids.has(e.id)||!(e.parentId===null||txt(e.parentId,128))||!Array.isArray(e.requirementIds)||!e.requirementIds.length||e.requirementIds.some(id=>!txt(id,128)))throw new Error('Неверные ID/ссылки/поля E3.');
     if(e.screen!==undefined&&!['form','review','signature'].includes(e.screen))throw new Error('Неизвестный экран E3.');
     ids.add(e.id);
@@ -1301,6 +1335,7 @@ function labValidateCanvasPlan(plan){
   const groupRecords=new Map(plan.groups.map(g=>[g.id,g]));
   function screenOf(e){const parent=groupRecords.get(e.parentId),inherited=parent?screenOf(parent):'form';if(parent&&e.screen&&e.screen!==inherited)throw new Error('Вложенный элемент меняет экран E3.');return e.screen||inherited;}
   [...plan.groups,...plan.items].forEach(screenOf);
+  labValidatePresentation(plan);
   for(const r of plan.rules){
     if(!allowed(r,['id','kind','text','targets','requirementIds'])||!txt(r.id,128)||ids.has(r.id)||!txt(r.text,12000)||!['visibility','validation','outcome','other'].includes(r.kind)||!Array.isArray(r.targets)||r.targets.some(id=>!ids.has(id))||!Array.isArray(r.requirementIds)||!r.requirementIds.length)throw new Error('Неверное правило E3.');
     ids.add(r.id);
@@ -1393,27 +1428,31 @@ function labDeferredStatuses(plan){
   return (plan.items||[]).filter(i=>i.component==='StatusTracker').map(i=>({id:i.id,component:i.component,label:i.label,reason:'Финальные экраны отложены до отдельного шага после приёмки формы и подписи.'}));
 }
 // StatusTracker stays in the E3 plan, but this pass of E4 does not bind or place final result screens.
-function labBindingEntries(plan){return [...plan.groups.filter(g=>g.component).map(g=>({...g,label:g.title})),...plan.items.filter(i=>i.component!=='StatusTracker')];}
-function labPickTypographyKey(candidates,type){
+function labBindingEntries(plan){return [...plan.groups.filter(g=>g.component).map(g=>({...g,label:g.title})),...plan.items.filter(i=>i.component!=='StatusTracker'&&!['page-title','section-title','paragraph'].includes(i.role))];}
+function labPickTypographyKey(candidates,type,role){
   const ranked=[];
   for(const c of candidates.values()){
     if((c.knowledgeName||c.bindingType)!==type)continue;
     const words=labBindingVariantWords(c.path||c.label);let score=1000;
     if(/(?:default|normal|enabled|\brest\b|\bidle\b|по умолчанию|обычн|базов)/.test(words))score+=100;
-    if(/(?:disabled|hover|focus|pressed|inverse|error|invalid|недоступ|неактив)/.test(words))score-=800;
+    if(/(?:disabled|hover|focus|pressed|inverse|error|invalid|недоступ|неактив)/.test(words))score-=1800;
+    if(role==='page-title'&&/(?:h1|page|large|display)/.test(words))score+=300;
+    if(role==='section-title'&&/(?:h2|h3|section|medium)/.test(words))score+=300;
+    if(['body','readonly','paragraph'].includes(role)&&/(?:body|regular|primary)/.test(words))score+=200;
+    if(['label','caption'].includes(role)&&/(?:caption|label|secondary)/.test(words))score+=200;
     ranked.push({key:c.key,score,path:c.path||c.label});
   }
   ranked.sort((a,b)=>b.score-a.score||a.path.localeCompare(b.path)||a.key.localeCompare(b.key));
-  return ranked[0]?.key||null;
+  return ranked[0]?.score>0?ranked[0].key:null;
 }
 function labRecommendBinding(entry,plan,candidates){
   const type=entry.component,context=[entry.label,entry.description||''].join(' '),rules=plan.rules.filter(r=>r.targets.includes(entry.id));
   const ruleStates=[...new Set(rules.map(r=>labBindingStatus(r.text)).filter(Boolean))];
   const intent=type==='StatusTracker'?(labBindingStatus(entry.label)||labBindingStatus(entry.description)||(ruleStates.length===1?ruleStates[0]:null)):null;
-  const wantsReadonly=/(?:read only|readonly|только (?:для )?чтени|нередактируем)/.test(labBindingWords(entry.description));
+  const wantsReadonly=entry.role==='readonly'||/(?:read only|readonly|только (?:для )?чтени|нередактируем)/.test(labBindingWords(entry.description));
   const destructive=type==='Button'&&/(?:удал|отозв|аннулир|delete|destroy|revoke)/.test(labBindingWords(entry.label));
-  const secondary=type==='Button'&&/(?:отмен|назад|cancel|back)/.test(labBindingWords(entry.label));
-  const primary=type==='Button'&&!secondary&&/(?:отправ|продолж|подпис|сохран|инвест|submit|continue|save)/.test(labBindingWords(entry.label));
+  const secondary=type==='Button'&&(entry.role==='secondary-action'||/(?:отмен|назад|cancel|back)/.test(labBindingWords(entry.label)));
+  const primary=type==='Button'&&!secondary&&(entry.role==='primary-action'||/(?:отправ|продолж|подпис|сохран|инвест|submit|continue|save)/.test(labBindingWords(entry.label)));
   const ranked=[];
   for(const c of candidates.values()){
     if((c.knowledgeName||c.bindingType)!==type)continue;
@@ -1547,7 +1586,7 @@ async function labFillComponent(api, instance, item, sample=null) {
   let sampleSlot=amountTexts.length===1?amountTexts[0]:null;
   if(sample&&!sampleSlot){
     const values=matches('value').filter(n=>n!==primary);
-    if(values.length===1){sampleSlot=values[0];await write(sampleSlot,sample.value);sampleSlot.fills=[{type:'SOLID',color:{r:.12,g:.14,b:.16}}];
+    if(values.length===1){sampleSlot=values[0];await write(sampleSlot,sample.value);
       let current=sampleSlot;while(current&&current!==instance){current.visible=true;current=current.parent;}
       for(const placeholder of placeholderTexts)if(placeholder!==sampleSlot&&placeholder!==primary)placeholder.visible=false;
     }
@@ -1583,7 +1622,7 @@ async function labFillComponent(api, instance, item, sample=null) {
   return {label:primary,value:sampleSlot,description:description&&item.description?description:null,warnings:[...(!primary&&item.component!=='Amount'?['Внутренняя подпись не определена однозначно; использован внешний текст.']:[]),...(item.description&&!description?['Внутреннее пояснение не определено однозначно; использован внешний текст.']:[])]};
 }
 
-const labCanvasProtocol='e4-form-first-v12';
+const labCanvasProtocol='e4-composition-v13';
 function labCanvasReference(node){
   // E4 uses the FRAME as a position/size reference, never as a tree to inspect.
   return JSON.stringify({id:node.id,type:node.type,name:node.name,parentId:node.parent?.id,removed:node.removed,locked:node.locked,x:node.x,y:node.y,width:node.width,height:node.height,absoluteTransform:node.absoluteTransform});
@@ -1684,19 +1723,24 @@ function labCreateCanvasRuntime(api){
       sourceCurrent(d);
     }
     sourceCurrent(d);
-    const types=[...new Set([...d.plan.groups.filter(g=>g.component).map(g=>g.component),...d.plan.items.map(i=>i.component)])];
+    const types=[...new Set(labBindingEntries(d.plan).map(e=>e.component))];
     d.candidates=candidates;d.types=types;d.ready=true;draft=d;
     const unknownCount=[...candidates.values()].filter(c=>!c.knowledgeName).length;
+    if(!d.plan.schemaVersion)warnings.push('План E3 без ролей композиции: используется совместимая раскладка. Для точного порядка пересоздайте E3.');
     const choices=labBindingEntries(d.plan).map(entry=>{
       const exact=[...candidates.values()].filter(c=>(c.knowledgeName||c.bindingType)===entry.component);
       const recommendation=labRecommendBinding(entry,d.plan,candidates);
       return {id:entry.id,label:entry.label,component:entry.component,selectedKey:recommendation.candidate?.key||'',selectedCandidate:recommendation.candidate?candidateSummary(recommendation.candidate):null,confidence:recommendation.confidence,reason:recommendation.reason,exactCount:exact.length,candidateCount:[...candidates.values()].filter(c=>c.knowledgeName===entry.component).length+unknownCount};
     });
     d.typographyKeys={Title:labPickTypographyKey(candidates,'Title'),Text:labPickTypographyKey(candidates,'Text'),Caption:labPickTypographyKey(candidates,'Caption')};
+    d.typographyRoles=Object.fromEntries(['page-title','section-title','body','label','caption'].map(role=>{
+      const type=role.endsWith('title')?'Title':['label','caption'].includes(role)?'Caption':'Text';
+      return [role,{type,key:labPickTypographyKey(candidates,type,role)}];
+    }));
     d.deferred=labDeferredStatuses(d.plan);
     const recommendationSummary={total:choices.length,proposed:choices.filter(c=>c.selectedKey).length,review:choices.filter(c=>c.selectedKey&&c.confidence!=='high').length,missing:choices.filter(c=>!c.selectedKey).length};
     const deferredNote=d.deferred.length?'Финальные экраны StatusTracker ('+d.deferred.map(e=>'«'+e.label+'»').join(', ')+') отложены: на холст ставятся form/review/signature; исходы остаются в плане для позднего шага.':'';
-    return {draftId:d.id,frameId:frame.id,mockData:d.mockData,choices,recommendationSummary,deferred:d.deferred,typographyKeys:d.typographyKeys,warnings:[...warnings,...(deferredNote?[deferredNote]:[])],catalogs,runtimeRevision:labCanvasProtocol,scanScope:'libraries-only',scannedNodes:0,limitations:['Island создаётся из выбранного компонента с отсоединением экземпляра и заменой его содержимого.','Однозначные текстовые слоты заполняются внутри экземпляров без перезаписи fontSize/fills; при неизвестной структуре используется текст из библиотечной типографики или стиль, иначе внешний текст с предупреждением. Required, options и значения полей не устанавливаются автоматически.','Экраны StatusTracker в этом прогоне не создаются. Review и signature сохраняются; сведения формы зеркалятся на них слева от панели. Исходный FRAME сохраняется.','Откат и реестр доступны в текущем сеансе плагина.',...(deferredNote?[deferredNote]:[])]};
+    return {draftId:d.id,frameId:frame.id,mockData:d.mockData,choices,recommendationSummary,deferred:d.deferred,typographyKeys:d.typographyKeys,typographyRoles:d.typographyRoles,warnings:[...warnings,...(deferredNote?[deferredNote]:[])],catalogs,runtimeRevision:labCanvasProtocol,scanScope:'libraries-only',scannedNodes:0,limitations:['Island создаётся из выбранного компонента с отсоединением экземпляра и заменой его содержимого.','Однозначные текстовые слоты заполняются внутри экземпляров без перезаписи fontSize/fills; при неизвестной структуре используется текст из библиотечной типографики или стиль, иначе внешний текст с предупреждением. Required, options и значения полей не устанавливаются автоматически.','Экраны StatusTracker в этом прогоне не создаются. Review и signature сохраняются; сведения формы зеркалятся на них слева от панели. Исходный FRAME сохраняется.','Заголовки и абзацы с явной role получают типографику по роли; отдельный binding для них не требуется.','Откат и реестр доступны в текущем сеансе плагина.',...(deferredNote?[deferredNote]:[])]};
   }
   function candidateSummary(c){return {key:c.key,label:c.label,knowledgeName:c.knowledgeName||c.bindingType,variant:c.path||c.label,libraryKeys:c.libraries.map(l=>l.key)};}
   function candidatePage(input){
@@ -1743,7 +1787,10 @@ function labCreateCanvasRuntime(api){
     for(const [type,key] of Object.entries(d.typographyKeys||{})){
       if(!key)continue;
       try{typography.set(type,await importKey(key,type));}
-      catch(error){/* typography is best-effort; fallback text warns below */}
+      catch(error){/* role/style fallback is reported in placeText */}
+    }
+    for(const [role,choice] of Object.entries(d.typographyRoles||{})){
+      if(choice.key)try{typography.set(role,await importKey(choice.key,role));}catch{}
     }
     const styleImports=new Map();
     async function importStyle(key){
@@ -1756,7 +1803,7 @@ function labCreateCanvasRuntime(api){
       const styles=d.textStyles||[];
       if(!styles.length)return null;
       const words=s=>labBindingWords(s);
-      const prefer={title:/(?:title|заголов)/,label:/(?:label|caption|подп|мелк|secondary)/,body:/(?:body|text|основн|paragraph)/,caption:/(?:caption|hint|helper|мелк)/}[role]||null;
+      const prefer={...{'page-title':/(?:h1|page|display|заголов)/,'section-title':/(?:h2|h3|section|заголов)/},title:/(?:title|заголов)/,label:/(?:label|caption|подп|мелк|secondary)/,body:/(?:body|text|основн|paragraph)/,caption:/(?:caption|hint|helper|мелк)/}[role]||null;
       const ranked=styles.map(style=>{
         const w=words(style.name);let score=0;
         if(prefer&&prefer.test(w))score+=50;
@@ -1766,7 +1813,7 @@ function labCreateCanvasRuntime(api){
         if(/(?:disabled|error|inverse|link)/.test(w))score-=20;
         return {style,score};
       }).sort((a,b)=>b.score-a.score||a.style.name.localeCompare(b.style.name));
-      return ranked[0]?.score>0?ranked[0].style:ranked[0]?.style||null;
+      return ranked[0]?.score>0?ranked[0].style:null;
     }
     const fonts=await api.listAvailableFontsAsync();sourceCurrent(d);
     const font=fonts.map(f=>f.fontName).find(f=>f.family==='Inter'&&f.style==='Regular')||fonts.map(f=>f.fontName).find(f=>f.style==='Regular');
@@ -1781,41 +1828,88 @@ function labCreateCanvasRuntime(api){
       root.x=(frame.absoluteTransform?.[0]?.[2]??frame.x??0)+(frame.width||800)+64;root.y=frame.absoluteTransform?.[1]?.[2]??frame.y??0;
       api.currentPage.appendChild(root);
       const entries=[],groups=new Map(),cursors=new Map(),layoutRanks=new Map(),mirrors=new Map(),warnings=[];
+      const layoutOrders=new Map(),blocks=new Map(),groupPlans=new Map(),nodeTypes=new Map();
+      function registerBlock(parent,nodes,entry,rank=0){
+        if(!blocks.has(parent.id))blocks.set(parent.id,[]);
+        blocks.get(parent.id).push({nodes,order:entry.order??10000,rank});
+        for(const node of nodes){layoutOrders.set(node.id,entry.order??10000);layoutRanks.set(node.id,rank);}
+      }
       const tight=new Set();
       let usedPlainText=false;
       function groupContext(e,depth=0){const g=depth<64&&d.plan.groups.find(g=>g.id===e.parentId);return g?g.title+' '+groupContext(g,depth+1):'';}
-      const samples=new Map(d.plan.items.map(item=>[item.id,d.mockData?labMockValue(item,groupContext(item)):item.value!==undefined?{value:item.value,source:'plan'}:null]));
+      const samples=new Map(d.plan.items.map(item=>{
+        const sample=['page-title','section-title','paragraph'].includes(item.role)?null:d.mockData?labMockValue(item,groupContext(item)):item.value!==undefined?{value:item.value,source:'plan'}:null;
+        return [item.id,sample||(item.role==='readonly'?{value:'—',source:'unknown'}:null)];
+      }));
       function makeFrame(parent,name,x=0){const n=own(api.createFrame());n.name=name;n.fills=[];n.clipsContent=false;n.layoutMode='NONE';parent.appendChild(n);n.x=x;n.y=0;n.resize(width,120);cursors.set(n.id,24);return n;}
-      async function placeText(parent,value,y,role='body',name){
-        const preferred=role==='title'?'Title':role==='caption'||role==='label'?'Caption':'Text';
-        const order=role==='title'?['Title','Text','Caption']:role==='caption'||role==='label'?['Caption','Text','Title']:['Text','Caption','Title'];
-        for(const type of order){
-          const component=typography.get(type);if(!component)continue;
+      // Resize text only in recognized typographic slots; preserve library fonts and fills.
+      // Respect the component's native minimum size and grow clipped wrappers bottom-up.
+      function fitNode(node,available,component){
+        const typographyType=['Title','Text','Caption','CodeText'].includes(component);
+        const stretch=typographyType||/Field$/.test(component)&&!['NumberField','SMSField'].includes(component);
+        const minimum=Number.isFinite(node.minWidth)?node.minWidth:0;
+        let target=stretch?Math.max(available,minimum):Math.max(minimum,Math.min(node.width,available));
+        if(node.layoutMode==='HORIZONTAL'){node.primaryAxisSizingMode='FIXED';node.counterAxisSizingMode='AUTO';}
+        if(node.layoutMode==='VERTICAL'){node.counterAxisSizingMode='FIXED';node.primaryAxisSizingMode='AUTO';}
+        const oldRects=new Map();
+        function remember(n){oldRects.set(n.id,{width:n.width,x:n.x});for(const child of n.children||[])remember(child);}
+        remember(node);
+        node.resize(target,Math.max(node.height,Number.isFinite(node.minHeight)?node.minHeight:0));
+        function fitChildren(parent,depth=0){
+          if(depth>60)return;
+          for(const child of parent.children||[]){
+            if(child.visible===false)continue;
+            const fieldSlot=/Field$/.test(component)&&child.type==='TEXT'&&/^(label|field label|description|helper text|placeholder|value|typed value)$/i.test(child.name);
+            const stretchChild=typographyType&&child.type==='TEXT'||fieldSlot||['STRETCH','SCALE'].includes(child.constraints?.horizontal)||child.layoutAlign==='STRETCH';
+            if(stretchChild&&Number.isFinite(child.x)){
+              const previous=oldRects.get(child.id),right=Math.max(0,(oldRects.get(parent.id)?.width||parent.width)-(previous?.x??child.x)-(previous?.width??child.width)),w=Math.max(1,parent.width-child.x-right);
+              if(child.type==='TEXT')child.textAutoResize='HEIGHT';
+              child.resize(w,child.height);
+            }
+            fitChildren(child,depth+1);
+          }
+          // Growing ancestors exposes content cropped by a fixed imported wrapper.
+          const bottom=Math.max(0,...(parent.children||[]).filter(c=>c.visible!==false).map(c=>c.y+c.height));
+          const minimum=Number.isFinite(parent.minHeight)?parent.minHeight:0;
+          if(parent.type!=='TEXT'){
+            const measured=Math.max(1,bottom+(Number.isFinite(parent.paddingBottom)?parent.paddingBottom:0),minimum);
+            if(typographyType&&bottom>0&&(!parent.layoutMode||parent.layoutMode==='NONE')||measured>parent.height)parent.resize(parent.width,measured);
+          }
+        }
+        fitChildren(node);
+        if(node.width>available){const message=node.name+': минимальная ширина компонента превышает колонку. Выберите более компактный вариант или расширьте экран.';if(d.plan.schemaVersion===2)throw new Error(message);warnings.push(message);}
+        return node;
+      }
+      async function placeText(parent,value,y,role='body',name,available=Math.max(100,parent.width-48)){
+        const title=role==='title'||role.endsWith('title');
+        const order=title?[role,'Title']:role==='caption'||role==='label'?[role,'Caption','Text']:['body','Text'];
+        for(const key of [...new Set(order)]){
+          const component=typography.get(key);if(!component)continue;
+          const type=d.typographyRoles?.[key]?.type||key;
           const instance=own(component.createInstance());parent.appendChild(instance);instance.name=(name||type)+' · '+String(value).slice(0,40);
           const content=await labFillComponent(api,instance,{component:type,label:value},null);sourceCurrent(d);
           instance.x=24;instance.y=y;
-          const available=Math.max(100,parent.width-48);
-          if(instance.width>available||!['Title','Caption'].includes(type)){
-            if(instance.layoutMode==='HORIZONTAL')instance.primaryAxisSizingMode='FIXED';
-            if(instance.layoutMode==='VERTICAL')instance.counterAxisSizingMode='FIXED';
-            instance.resize(available,instance.height);
-          }
-          if(content.label)return {node:instance,labelId:content.label.id,source:'component:'+type};
+          fitNode(instance,available,type);
+          if(content.label){nodeTypes.set(instance.id,type);return {node:instance,labelId:content.label.id,source:'component:'+type};}
           instance.remove();
         }
         const styleMeta=pickTextStyle(role);
-        const n=own(api.createText());n.fontName=font;n.characters=value;parent.appendChild(n);n.x=24;n.y=y;n.resize(Math.max(100,parent.width-48),Math.max(24,n.height||24));n.textAutoResize='HEIGHT';
+        const n=own(api.createText());n.fontName=font;n.characters=value;parent.appendChild(n);n.x=24;n.y=y;
         if(name)n.name=name;
+        let styled=false;
         if(styleMeta){
           const style=await importStyle(styleMeta.key);
-          if(style&&typeof n.setTextStyleIdAsync==='function'){try{await n.setTextStyleIdAsync(style.id||style);return {node:n,labelId:n.id,source:'style:'+styleMeta.name};}catch{}}
-          if(style&&('textStyleId' in n)){try{n.textStyleId=style.id||style;return {node:n,labelId:n.id,source:'style:'+styleMeta.name};}catch{}}
+          if(style&&typeof n.setTextStyleIdAsync==='function'){try{await n.setTextStyleIdAsync(style.id||style);styled=true;}catch{}}
+          if(!styled&&style&&('textStyleId' in n)){try{n.textStyleId=style.id||style;styled=true;}catch{}}
         }
-        // Last resort only: no library typography and no usable text style.
-        n.fontSize=role==='title'?24:role==='caption'||role==='label'?14:16;
-        n.fills=[{type:'SOLID',color:role==='label'||role==='caption'?{r:.45,g:.47,b:.49}:{r:0.12,g:0.14,b:0.16}}];
-        usedPlainText=true;
-        return {node:n,labelId:n.id,source:'plain'};
+        if(!styled){
+          n.fontSize=role==='page-title'?28:title?24:role==='caption'||role==='label'?14:16;
+          n.fills=[{type:'SOLID',color:role==='label'||role==='caption'?{r:.45,g:.47,b:.49}:{r:0.12,g:0.14,b:0.16}}];
+          usedPlainText=true;
+        }
+        n.textAutoResize='HEIGHT';n.resize(available,Math.max(24,n.height||24));
+        nodeTypes.set(n.id,'Text');
+        return {node:n,labelId:n.id,source:styled?'style:'+styleMeta.name:'plain'};
       }
       const form=makeFrame(root,'Исходная форма'),screens=new Map([['form',form]]);
       let screenIndex=0;
@@ -1832,27 +1926,27 @@ function labCreateCanvasRuntime(api){
         if(g.component){const instance=own(components.get(g.id).createInstance());n=own(instance.detachInstance());for(const child of [...n.children])child.remove();}
         else n=own(api.createFrame());
         n.layoutMode='NONE';n.primaryAxisSizingMode='FIXED';n.counterAxisSizingMode='FIXED';n.paddingTop=24;n.paddingBottom=24;n.paddingLeft=24;n.paddingRight=24;n.itemSpacing=16;
-        parent.appendChild(n);n.name=g.title;n.x=24;n.y=cursor(parent);n.clipsContent=false;n.resize(Math.max(200,parent.width-48),80);cursors.set(n.id,24);groups.set(g.id,n);
-        const title=await placeText(n,g.title,24,'title','Заголовок группы');entries.push({id:g.id,nodeId:n.id,labelId:title.labelId,component:g.component||'Group',screen:screenOf(g)});finish(n,24+title.node.height+16);finish(parent,n.y+n.height+24);return n;
+        parent.appendChild(n);n.name=g.title;n.x=24;n.y=cursor(parent);n.clipsContent=false;n.resize(Math.max(200,parent.width-48),80);cursors.set(n.id,24);groups.set(g.id,n);groupPlans.set(n.id,g);registerBlock(parent,[n],g);
+        const title=await placeText(n,g.title,24,'section-title','Заголовок группы');registerBlock(n,[title.node],{order:0},-1);entries.push({id:g.id,nodeId:n.id,labelId:title.labelId,component:g.component||'Group',screen:screenOf(g)});finish(n,24+title.node.height+16);finish(parent,n.y+n.height+24);return n;
       }
       for(const g of d.plan.groups)await group(g);
       for(const item of d.plan.items){
         if(item.component==='StatusTracker')continue; // deferred: kept in plan/snapshot.deferred, not placed
         const parent=item.parentId===null?screenFor(screenOf(item)):groups.get(item.parentId);
-        const instance=own(components.get(item.id).createInstance());parent.appendChild(instance);instance.name=item.component+' · '+item.label;
-        const content=await labFillComponent(api,instance,item,samples.get(item.id));sourceCurrent(d);
+        const roleText=['page-title','section-title','paragraph'].includes(item.role);
+        let instance,content;
+        if(roleText){const placed=await placeText(parent,item.label,cursor(parent),item.role==='paragraph'?'body':item.role,item.role);instance=placed.node;content={label:find(placed.labelId),value:null,description:null,warnings:[]};}
+        else {instance=own(components.get(item.id).createInstance());parent.appendChild(instance);content=await labFillComponent(api,instance,item,samples.get(item.id));}
+        instance.name=item.component+' · '+item.label;if(!roleText)nodeTypes.set(instance.id,item.component);sourceCurrent(d);
+        const itemNodes=[];
         for(const warning of content.warnings)warnings.push(item.label+': '+warning);
         let label=content.label,labelId=content.label?.id;
-        if(!label){const placed=await placeText(parent,item.label,cursor(parent),'label','Подпись · '+item.id);label=placed.node;labelId=placed.labelId;}
-        const rank=item.component==='Title'?-1:item.component==='Button'?1:0;
+        if(!label){const placed=await placeText(parent,item.label,cursor(parent),'label','Подпись · '+item.id);label=placed.node;labelId=placed.labelId;itemNodes.push(label);}
+        const rank=item.role==='page-title'||!item.role&&item.component==='Title'?-1:['primary-action','secondary-action'].includes(item.role)||item.component==='Button'?1:0;
         if(item.parentId===null){layoutRanks.set(label.id,rank);layoutRanks.set(instance.id,rank);}
         instance.x=24;instance.y=content.label?cursor(parent):label.y+label.height+8;
         const available=Math.max(100,parent.width-48);
-        if(!['Button','Checkbox','Radio','Amount'].includes(item.component)){
-          if(instance.layoutMode==='HORIZONTAL')instance.primaryAxisSizingMode='FIXED';
-          if(instance.layoutMode==='VERTICAL')instance.counterAxisSizingMode='FIXED';
-          instance.resize(available,instance.height);
-        }else if(instance.width>available)instance.resize(available,instance.height);
+        fitNode(instance,available,nodeTypes.get(instance.id)||item.component);itemNodes.push(instance);
         if(!content.label&&!content.value&&['Text','Title','Caption','CodeText','Amount'].includes(item.component)&&instance.children?.length){
           // Unknown populated templates must not leak arbitrary demo content into the result.
           instance.visible=false;
@@ -1861,31 +1955,51 @@ function labCreateCanvasRuntime(api){
 
         entries.push({id:item.id,nodeId:instance.id,labelId:labelId||label.id,component:item.component,screen:screenOf(item)});
         let next=Math.max(label.parent===parent?label.y+label.height:0,instance.visible===false?0:instance.y+instance.height)+16;
-        const sample=samples.get(item.id);
-        if(sample&&!content.value){const value=await placeText(parent,sample.value,next-12,'body','Пример значения · '+item.id);tight.add(value.node.id);next=value.node.y+value.node.height+16;if(item.parentId===null)layoutRanks.set(value.node.id,rank);}
-        if(item.description&&!content.description){const note=await placeText(parent,item.description,next,'body','Пояснение · '+item.id);if(item.parentId===null)layoutRanks.set(note.node.id,rank);next=note.node.y+note.node.height+16;}
+        const sample=roleText?null:samples.get(item.id);
+        if(sample&&!content.value){const value=await placeText(parent,sample.value,next-12,'body','Пример значения · '+item.id);tight.add(value.node.id);itemNodes.push(value.node);next=value.node.y+value.node.height+16;if(item.parentId===null)layoutRanks.set(value.node.id,rank);}
+        if(item.description&&!content.description){const note=await placeText(parent,item.description,next,'body','Пояснение · '+item.id);if(item.parentId===null)layoutRanks.set(note.node.id,rank);itemNodes.push(note.node);next=note.node.y+note.node.height+16;}
         if(item.options?.length)warnings.push(item.label+': варианты выбора сохранены в плане, но не установлены в экземпляре.');
-        finish(parent,next);
+        registerBlock(parent,itemNodes,item,rank);finish(parent,next);
       }
       // Grow and reflow nested groups after their contents are placed.
       function reflow(parent){
-        let y=24,first=true;
-        const ordered=[...(parent.children||[])];
-        if(Array.from(screens.values()).includes(parent))ordered.sort((a,b)=>(layoutRanks.get(a.id)||0)-(layoutRanks.get(b.id)||0));
-        for(const child of ordered){
-          if(child.visible===false)continue;
-          if([...groups.values()].includes(child))reflow(child);
-          // A sample value stays attached to its label instead of reading as a separate row.
-          if(!first)y+=tight.has(child.id)?4:16;
-          child.y=y;y+=child.height;first=false;
+        const grid=groupPlans.get(parent.id)?.layout==='readonly-grid';
+        const columns=grid&&parent.width>=648?2:1,cellWidth=(parent.width-48-(columns-1)*24)/columns;
+        let y=24;
+        const registered=blocks.get(parent.id)||[],known=new Set(registered.flatMap(b=>b.nodes.map(n=>n.id)));
+        const all=[...registered,...(parent.children||[]).filter(n=>!known.has(n.id)).map(n=>({nodes:[n],order:layoutOrders.get(n.id)??10000,rank:layoutRanks.get(n.id)||0}))];
+        all.sort((a,b)=>a.rank-b.rank||a.order-b.order);
+        let col=0,rowHeight=0;
+        for(const block of all){
+          const nodes=block.nodes.filter(n=>!n.removed&&n.parent===parent&&n.visible!==false);if(!nodes.length)continue;
+          const heading=block.rank<0;
+          if(heading&&col){y+=rowHeight+16;col=0;rowHeight=0;}
+          const w=heading?parent.width-48:cellWidth;
+          let bottom=y;
+          for(let index=0;index<nodes.length;index++){
+            const child=nodes[index];
+            if(groupsHas(child))reflow(child);
+            else if(columns>1&&!heading)fitNode(child,w,nodeTypes.get(child.id)||child.name.split(' · ')[0]);
+            if(index)bottom+=tight.has(child.id)?4:8;
+            child.x=24+(heading?0:col*(cellWidth+24));child.y=bottom;bottom+=child.height;
+          }
+          if(heading){y=bottom+16;continue;}
+          rowHeight=Math.max(rowHeight,bottom-y);
+          if(++col===columns){y+=rowHeight+16;col=0;rowHeight=0;}
         }
-        parent.resize(parent.width,Math.max(80,y+24));
+        if(col)y+=rowHeight+16;
+        parent.resize(parent.width,Math.max(80,y-16+24));
       }
+      function groupsHas(node){return groupPlans.has(node.id);}
       for(const screen of screens.values())reflow(screen);
       for(const screen of root.children.filter(n=>!Array.from(screens.values()).includes(n))){let bottom=24;for(const child of screen.children||[])if(child.visible!==false)bottom=Math.max(bottom,child.y+child.height+24);screen.resize(screen.width,Math.max(320,bottom));}
       // Signature/result states retain read-only data on the left, while their panel changes.
       // These are view mirrors of accepted fields, not new requirements or editable copies.
-      const contextItems=d.plan.items.filter(item=>screenOf(item)==='form'&&!labContextExcluded.includes(item.component)&&!(['Text','Caption','CodeText'].includes(item.component)&&!samples.get(item.id)&&labMockSentence(item.label)));
+      const contextItems=d.plan.items.filter(item=>screenOf(item)==='form'&&!['page-title','section-title','paragraph'].includes(item.role)&&!labContextExcluded.includes(item.component)&&!(['Text','Caption','CodeText'].includes(item.component)&&!samples.get(item.id)&&labMockSentence(item.label)));
+      if(d.plan.schemaVersion===2){
+        function orderPath(item){const parent=d.plan.groups.find(g=>g.id===item.parentId);return [...(parent?orderPath(parent):[]),item.order];}
+        contextItems.sort((a,b)=>{const ap=orderPath(a),bp=orderPath(b);for(let i=0;i<Math.max(ap.length,bp.length);i++){const delta=(ap[i]??-1)-(bp[i]??-1);if(delta)return delta;}return 0;});
+      }
       function mirror(id,node){if(!mirrors.has(id))mirrors.set(id,[]);mirrors.get(id).push(node.id);}
       async function summaryCard(screen,title,groupId,items,x,y,cardWidth){
         let card;
@@ -1893,17 +2007,17 @@ function labCreateCanvasRuntime(api){
           const original=own(components.get(groupId).createInstance());card=own(original.detachInstance());for(const child of [...card.children])child.remove();
         }else {card=own(api.createFrame());card.fills=[{type:'SOLID',color:{r:1,g:1,b:1}}];card.cornerRadius=24;}
         screen.appendChild(card);card.name='Сведения · '+title;card.layoutMode='NONE';card.primaryAxisSizingMode='FIXED';card.counterAxisSizingMode='FIXED';card.clipsContent=false;card.x=x;card.y=y;card.resize(cardWidth,80);
-        const heading=await placeText(card,title,24,'title','Сведения: заголовок');
+        const heading=await placeText(card,title,24,'section-title','Сведения: заголовок');
         if(groupId){const labelNode=find(heading.labelId);if(labelNode)mirror(groupId,labelNode);}
         let cy=heading.node.y+heading.node.height+20,col=0,rowHeight=0;
         const columns=cardWidth>=520?2:1,cellWidth=(cardWidth-48-(columns-1)*24)/columns;
         for(const item of items){
           const sample=samples.get(item.id),paragraph=item.label.length>80||Boolean(item.description&&!sample);
           if(paragraph&&col){cy+=rowHeight+16;col=0;rowHeight=0;}
-          const label=await placeText(card,item.label,cy,paragraph?'body':'label','Сведения: подпись · '+item.id);label.node.x=24+col*(cellWidth+24);label.node.resize(paragraph?cardWidth-48:cellWidth,label.node.height);const mirrorNode=find(label.labelId)||label.node;mirror(item.id,mirrorNode);
+          const label=await placeText(card,item.label,cy,paragraph?'body':'label','Сведения: подпись · '+item.id,paragraph?cardWidth-48:cellWidth);label.node.x=24+col*(cellWidth+24);label.node.resize(paragraph?cardWidth-48:cellWidth,label.node.height);const mirrorNode=find(label.labelId)||label.node;mirror(item.id,mirrorNode);
           let bottom=label.node.y+label.node.height;
           const value=sample?.value||(paragraph?item.description:'—');
-          if(value){const text=await placeText(card,value,bottom+4,'body','Сведения: значение · '+item.id);text.node.x=label.node.x;text.node.resize(paragraph?cardWidth-48:cellWidth,text.node.height);bottom=text.node.y+text.node.height;}
+          if(value){const text=await placeText(card,value,bottom+4,'body','Сведения: значение · '+item.id,paragraph?cardWidth-48:cellWidth);text.node.x=label.node.x;text.node.resize(paragraph?cardWidth-48:cellWidth,text.node.height);bottom=text.node.y+text.node.height;}
           rowHeight=Math.max(rowHeight,bottom-cy);
           if(paragraph||++col===columns){cy+=rowHeight+16;col=0;rowHeight=0;}
         }
@@ -1912,13 +2026,17 @@ function labCreateCanvasRuntime(api){
       }
       async function contextScreen(screen){
         if(!contextItems.length)return;
-        const panelNodes=[...screen.children],wide=width>=880,panelWidth=wide?Math.min(400,Math.max(320,Math.round(width*.32))):width-48,leftWidth=wide?width-72-panelWidth:width-48;
+        const stage=[...screens].find(([,node])=>node===screen)?.[0];
+        const ownTitle=d.plan.items.find(i=>i.role==='page-title'&&screenOf(i)===stage);
+        const ownEntry=ownTitle&&entries.find(e=>e.id===ownTitle.id),ownNode=ownEntry&&find(ownEntry.nodeId);
+        const panelNodes=[...screen.children].filter(n=>n!==ownNode).sort((a,b)=>a.y-b.y),wide=d.plan.composition!=='stacked-form'&&width>=Math.max(880,320+320+72),panelWidth=wide?Math.min(400,Math.max(320,Math.round(width*.32))):width-48,leftWidth=wide?width-72-panelWidth:width-48;
         let headerTop=24;
         if(d.mockData){const mark=await placeText(screen,'Моковые данные · пример заполнения',16,'caption','Моковые данные');headerTop=mark.node.y+mark.node.height+8;}
         const header=own(api.createFrame());screen.appendChild(header);header.name='Шапка заявления';header.layoutMode='NONE';header.fills=[{type:'SOLID',color:{r:1,g:1,b:1}}];header.cornerRadius=24;header.x=24;header.y=headerTop;header.resize(width-48,80);
-        const titleItem=d.plan.items.find(i=>i.component==='Title'&&screenOf(i)==='form')||d.plan.items.find(i=>i.component==='Title');
-        const heading=await placeText(header,titleItem?.label||frame.name||'Данные операции',24,'title','Шапка: заголовок');
-        if(titleItem){const labelNode=find(heading.labelId);if(labelNode)mirror(titleItem.id,labelNode);}
+        const titleItem=ownTitle||d.plan.items.find(i=>i.role==='page-title'&&screenOf(i)==='form')||d.plan.items.find(i=>i.component==='Title'&&screenOf(i)==='form')||d.plan.items.find(i=>i.component==='Title');
+        let heading;
+        if(ownNode){header.appendChild(ownNode);ownNode.x=24;ownNode.y=24;fitNode(ownNode,header.width-48,'Title');heading={node:ownNode,labelId:ownEntry.labelId};}
+        else {heading=await placeText(header,titleItem?.label||frame.name||'Данные операции',24,'page-title','Шапка: заголовок');if(titleItem){const labelNode=find(heading.labelId);if(labelNode)mirror(titleItem.id,labelNode);}}
         let headerBottom=heading.node.y+heading.node.height;
         header.resize(header.width,headerBottom+24);
         const top=header.y+header.height+24;
@@ -1932,19 +2050,36 @@ function labCreateCanvasRuntime(api){
         // The state panel is a card of its own. A semantic Island already is one, loose content gets a white card.
         const managed=new Set(groups.values()),loose=panelNodes.some(node=>node.visible!==false&&!managed.has(node)),pad=loose?24:0,inner=panelWidth-pad*2;
         const pane=own(api.createFrame());screen.appendChild(pane);pane.name='Панель состояния';pane.fills=loose?[{type:'SOLID',color:{r:1,g:1,b:1}}]:[];if(loose)pane.cornerRadius=24;pane.clipsContent=false;pane.layoutMode='NONE';pane.x=wide?48+leftWidth:24;pane.y=wide?top:cy;pane.resize(panelWidth,80);
-        function fitManaged(node,w){node.resize(w,node.height);for(const child of node.children||[]){if(managed.has(child))fitManaged(child,Math.max(100,w-48));else if(child.width>w-48)child.resize(Math.max(100,w-48),child.height);}reflow(node);}
+        function fitManaged(node,w){node.resize(w,node.height);for(const child of node.children||[]){if(managed.has(child))fitManaged(child,Math.max(100,w-48));else fitNode(child,Math.max(100,w-48),nodeTypes.get(child.id)||child.name.split(' · ')[0]);}reflow(node);}
         let py=pad;
         for(const node of panelNodes){
           pane.appendChild(node);if(node.visible===false)continue;
           if(managed.has(node))fitManaged(node,inner);
-          else if(wide&&node.type==='TEXT'){node.resize(inner,node.height);node.textAlignHorizontal='LEFT';}
-          else if(node.width>inner)node.resize(inner,node.height);
+          else {fitNode(node,inner,nodeTypes.get(node.id)||node.name.split(' · ')[0]);if(wide&&node.type==='TEXT')node.textAlignHorizontal='LEFT';}
           // Beside the data the panel reads from its left edge; stacked full-width content stays centred.
           node.x=wide?pad:Math.max(pad,(panelWidth-node.width)/2);node.y=py;py+=node.height+16;
         }
         pane.resize(panelWidth,Math.max(loose?160:80,py-16+pad));screen.resize(width,Math.max(cy,pane.y+pane.height+24));
       }
       for(const screen of root.children.filter(node=>node!==form&&node.type==='FRAME'))await contextScreen(screen);
+      const geometryIssues=[];
+      function inspectGeometry(parent,insideInstance=false){
+        const children=(parent.children||[]).filter(n=>n.visible!==false);
+        const hasContent=n=>n.type==='TEXT'||n.type==='INSTANCE'||(n.children||[]).some(c=>c.visible!==false&&hasContent(c));
+        const managed=children.filter(n=>!insideInstance||hasContent(n));
+        for(const child of managed){
+          if((!insideInstance||parent.clipsContent)&& (child.x<-.5||child.y<-.5||child.x+child.width>parent.width+.5||child.y+child.height>parent.height+.5))geometryIssues.push('Выход за границы: '+parent.name+' / '+child.name);
+        }
+        if(!insideInstance)for(let i=0;i<children.length;i++)for(let j=i+1;j<children.length;j++){
+          const a=children[i],b=children[j];
+          if(a.x<b.x+b.width-.5&&b.x<a.x+a.width-.5&&a.y<b.y+b.height-.5&&b.y<a.y+a.height-.5)geometryIssues.push('Наложение: '+a.name+' / '+b.name);
+        }
+        for(const child of children)inspectGeometry(child,insideInstance||child.type==='INSTANCE');
+      }
+      for(const screen of screens.values())inspectGeometry(screen);
+      if(d.plan.schemaVersion===2&&geometryIssues.length)throw new Error('Композиция E4 не помещается: '+[...new Set(geometryIssues)].slice(0,5).join('; ')+'. Выберите другой вариант компонента или ширину.');
+      warnings.push(...[...new Set(geometryIssues)].slice(0,30));
+      const layoutChecks={geometryValid:geometryIssues.length===0,issues:[...new Set(geometryIssues)],visualAcceptance:'pending-pixso-reference-comparison'};
       if(usedPlainText)warnings.push('Часть служебных текстов создана обычным текстовым блоком: в выбранных библиотеках не нашлись компоненты Title/Text/Caption или текстовые стили.');
       const maxHeight=Math.max(...root.children.map(n=>n.height));root.resize((screenIndex+1)*(width+64)-64,maxHeight);
       sourceCurrent(d);
@@ -1954,9 +2089,9 @@ function labCreateCanvasRuntime(api){
         return {id:screen.id,screen:panelEntries[0]?.screen||'form',contextIds:screen!==form&&contextItems.length?contextItems.map(item=>item.id):[],panelIds:panelEntries.map(entry=>entry.id)};
       });
       const deferredNote=deferred.length?'Финальные экраны StatusTracker отложены: '+deferred.map(e=>'«'+e.label+'»').join(', ')+'. Постройте их отдельным шагом после приёмки формы и подписи.':'';
-      active={root,frameId:d.frameId,pageId:d.pageId,sourceStamp:referenceStamp,entries,mirrors,views,deferred,limitations:[...warnings,...(d.mockData?['Макет содержит синтетические моковые данные. Примеры не являются требованиями или результатом бизнес-расчёта.']:[]),'Тексты заполняются внутри однозначно распознанных слотов без перезаписи стилей библиотеки. Неизвестные слоты используют типографику библиотеки или стиль; иначе внешний текст с предупреждением. Options, required и бизнес-условия не исполняются автоматически.',...(deferredNote?[deferredNote]:[]),'Подпись и проверка данных используют общий контекст формы слева от панели.','Реестр описывает управляемые внутренние или внешние подписи; остальные внутренние правки проверяются человеком.','Реестр и откат доступны до закрытия плагина.']};
+      active={root,frameId:d.frameId,pageId:d.pageId,sourceStamp:referenceStamp,entries,mirrors,views,deferred,limitations:[...warnings,'Визуальное соответствие инструкции требует сравнения в Pixso с проверенным эталоном; автоматическая геометрия не проверяет реальный рендеринг шрифтов.',...(d.mockData?['Макет содержит синтетические моковые данные. Примеры не являются требованиями или результатом бизнес-расчёта.']:[]),'Тексты заполняются внутри однозначно распознанных слотов без перезаписи стилей библиотеки. Неизвестные слоты используют типографику библиотеки или стиль; иначе внешний текст с предупреждением. Options, required и бизнес-условия не исполняются автоматически.',...(deferredNote?[deferredNote]:[]),'Подпись и проверка данных используют общий контекст формы слева от панели.','Реестр описывает управляемые внутренние или внешние подписи; остальные внутренние правки проверяются человеком.','Реестр и откат доступны до закрытия плагина.']};
       active.writeStamp=labCanvasTree(root);draft=null;
-      return {rootId:root.id,created:true,mockData:d.mockData,deferred,mockValues:[...samples].filter(([,sample])=>sample?.source==='mock').map(([id,sample])=>({id,value:sample.value,source:'mock'})),sourceFrame:{id:frame.id,name:frame.name,pageId:d.pageId,width:frame.width,height:frame.height},referenceUpdated:referenceStamp!==d.sourceStamp,appliedBindings:entriesToBind.map(e=>({id:e.id,component:e.component,...candidateSummary(d.candidates.get(input.bindings[e.id]))})),...audit()};
+      return {rootId:root.id,created:true,layoutChecks,mockData:d.mockData,deferred,mockValues:[...samples].filter(([,sample])=>sample?.source==='mock').map(([id,sample])=>({id,value:sample.value,source:'mock'})),sourceFrame:{id:frame.id,name:frame.name,pageId:d.pageId,width:frame.width,height:frame.height},referenceUpdated:referenceStamp!==d.sourceStamp,appliedBindings:entriesToBind.map(e=>({id:e.id,component:e.component,...candidateSummary(d.candidates.get(input.bindings[e.id]))})),...audit()};
     }catch(error){for(const node of created.reverse())if(!node.removed)try{node.remove();}catch{}active=null;throw error;}
   }
   function pin(input){const a=snapshotCurrent(input.snapshotId,false);a.snapshot={...a.snapshot,pinned:true};return {snapshot:a.snapshot,rootId:a.root.id};}
@@ -2018,4 +2153,4 @@ if (typeof pixso !== 'undefined') {
     finally { labBusy = false; }
   };
 }
-if (typeof module !== 'undefined') module.exports = {labCatalog,labInspect,labLibraries,labSelectFrame,labCreateCanvasRuntime,labCanvasTree,labCanvasReference,labFillComponent,labMockValue,labCanvasProtocol,labValidateCanvasPlan,labBindingCatalog,labRecommendBinding,labDeferredStatuses,labPickTypographyKey,labBindingEntries};
+if (typeof module !== 'undefined') module.exports = {labCatalog,labInspect,labLibraries,labSelectFrame,labCreateCanvasRuntime,labCanvasTree,labCanvasReference,labFillComponent,labMockValue,labCanvasProtocol,labValidateCanvasPlan,labBindingCatalog,labRecommendBinding,labDeferredStatuses,labPickTypographyKey,labBindingEntries,labValidatePresentation};

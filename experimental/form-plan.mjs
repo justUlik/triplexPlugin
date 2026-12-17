@@ -1,3 +1,4 @@
+import canvasRuntime from './main.js';
 import {readFileSync} from 'node:fs';
 const object=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
 const text=(v,max=12000)=>typeof v==='string'&&Boolean(v.trim())&&v.length<=max;
@@ -20,14 +21,14 @@ export function formInput(input){
   const knowledge=JSON.parse(readFileSync(new URL('./knowledge/triplex-components.json',import.meta.url),'utf8'));
   const componentNames=knowledge.components.map(c=>c.name);
   const componentGuidance=knowledge.components.filter(c=>['Island','StatusTracker','MarkerStatus','Text','Title','Amount','TextField','NumberField','AmountField','SelectField','SMSField','Button','Checkbox'].includes(c.name)).map(({name,use,avoid})=>({name,use,avoid}));
-  const data={...input,mode:'semantic-plan',componentNames,componentGuidance,libraryBound:false};
+  const data={...input,mode:'semantic-plan',componentNames,componentGuidance,presentation:{schemaVersion:2,compositions:['stacked-form','form-with-signature-panel'],roles:['page-title','section-title','readonly','field','paragraph','primary-action','secondary-action','signature-code','content'],groupLayouts:['stack','readonly-grid']},libraryBound:false};
   const context=Object.freeze({requirementIds:Object.freeze([...ids]),componentNames:Object.freeze(componentNames)});
   return {data,context};
 }
 
 export function validateFormPlan(value,context){
   const errors=[];
-  if(!knownKeys(value,['groups','items','rules','questions','limitations']))return {valid:false,errors:['E3 ожидает groups, items, rules, questions, limitations.']};
+  if(!knownKeys(value,['schemaVersion','composition','groups','items','rules','questions','limitations']))return {valid:false,errors:['E3 ожидает groups, items, rules, questions, limitations.']};
   if(!context?.requirementIds?.length)return {valid:false,errors:['Нет контекста подтверждённых требований E2.']};
   for(const k of ['groups','items','rules'])if(!Array.isArray(value[k])||value[k].length>256)errors.push(k+' должен быть массивом до 256 элементов.');
   for(const k of ['questions','limitations'])if(!Array.isArray(value[k])||value[k].length>256||value[k].some(v=>!text(v)))errors.push(k+' должен быть массивом строк.');
@@ -43,13 +44,13 @@ export function validateFormPlan(value,context){
     return true;
   };
   for(const g of value.groups){
-    if(!base(g,['id','title','parentId','component','screen','requirementIds']))continue;
+    if(!base(g,['id','title','parentId','component','screen','order','layout','requirementIds']))continue;
     if(!text(g.title,3000)||!(g.parentId===null||text(g.parentId,128)))errors.push('Неверная группа '+g.id+'.');
     if(g.component!==undefined&&g.component!=='Island')errors.push('Контейнер смысловой группы должен быть Island: '+g.id+'.');
     groups.set(g.id,g.parentId);
   }
   for(const i of value.items){
-    if(!base(i,['id','parentId','component','label','description','required','options','value','screen','requirementIds']))continue;
+    if(!base(i,['id','parentId','component','label','description','required','options','value','screen','role','order','requirementIds']))continue;
     if(!text(i.label,3000)||!components.has(i.component)||!(i.parentId===null||text(i.parentId,128)))errors.push('Неверный компонент/подпись/родитель '+i.id+'.');
     if(i.description!==undefined&&(typeof i.description!=='string'||i.description.length>6000))errors.push('Неверное пояснение '+i.id+'.');
     if(i.value!==undefined&&(!text(i.value,3000)||i.component!=='Amount'))errors.push('value поддержан только для подтверждённой суммы Amount.');
@@ -65,6 +66,7 @@ export function validateFormPlan(value,context){
   const groupRecords=new Map(value.groups.filter(object).map(g=>[g.id,g]));
   function screenOf(e,seen=new Set()){if(!e||seen.has(e.id))return 'form';seen.add(e.id);const parent=groupRecords.get(e.parentId),inherited=parent?screenOf(parent,seen):'form';if(parent&&e.screen&&e.screen!==inherited)errors.push('Вложенный элемент меняет экран: '+e.id+'.');return e.screen||inherited;}
   [...value.groups,...value.items].forEach(e=>screenOf(e));
+  if(!errors.length)try{canvasRuntime.labValidatePresentation(value);}catch(error){errors.push(error.message);}
   for(const r of value.rules){
     if(!base(r,['id','kind','text','targets','requirementIds']))continue;
     if(!text(r.text)||!['visibility','validation','outcome','other'].includes(r.kind)||!Array.isArray(r.targets)||new Set(r.targets).size!==r.targets.length||r.targets.some(id=>!items.has(id)&&!groups.has(id)))errors.push('Неверное правило '+r.id+'.');
