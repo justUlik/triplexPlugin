@@ -3,7 +3,7 @@
   "name": "Цифровой рубль",
   "catalogUrl": "https://digital.sber.ru/help/business/sbbol/digital_ruble",
   "catalogAccess": "available",
-  "reviewedAt": "2026-12-16",
+  "reviewedAt": "2026-12-17",
   "sendToGigaCode": true,
   "complete": false,
   "coverage": "visual-sample-reviewed",
@@ -12,11 +12,15 @@
       "source": "https://digital.sber.ru/help/business/sbbol/digital_ruble/100955",
       "observedRoles": [
         "Организация",
+        "Наименование",
+        "ИНН",
         "Согласие с условиями",
         "Подпись токеном",
-        "Сертификат"
+        "Сертификат",
+        "Открытие счёта",
+        "Подключение существующего счёта"
       ],
-      "notes": "Открытие и подключение существующего счёта — разные ветки. Подписание заявления, выпуск сертификата и готовность счёта — разные этапы.",
+      "notes": "Открытие нового счёта и подключение существующего — разные ветки. Подписание заявления, выпуск сертификата и готовность счёта — разные этапы. Не сводить все шаги в один экран результата.",
       "coverage": "text-reviewed"
     }
   ],
@@ -25,7 +29,13 @@
       "imageUrl": "https://digital.sber.ru/images/27637/1788959993189.webp",
       "articleUrl": "https://digital.sber.ru/help/business/sbbol/digital_ruble/100955",
       "method": "browser-screenshot-viewed",
-      "notes": "Слева readonly-данные организации и отдельное согласие со ссылкой, справа панель ожидающей подписи с действием. Промежуточный статус встроен в экран проверки, а не заменяет весь экран результата."
+      "notes": "Слева readonly-данные организации (наименование, реквизиты) и отдельное согласие со ссылкой на условия; справа панель ожидающей подписи с действием. Промежуточный статус встроен в экран проверки рядом с резюме, а не заменяет весь экран финальным StatusTracker."
+    },
+    {
+      "imageUrl": "https://digital.sber.ru/images/26001/1782392676077.webp",
+      "articleUrl": "https://digital.sber.ru/help/business/sbbol/digital_ruble",
+      "method": "browser-screenshot-viewed",
+      "notes": "Уже известный участник показывается сведениями для чтения; не превращать каждую строку организации в редактируемое поле без требования задачи."
     }
   ],
   "transferPolicy": "Only selected derived profile summary; no screenshot or full article transmission."

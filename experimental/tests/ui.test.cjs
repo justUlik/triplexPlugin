@@ -199,25 +199,25 @@ test('real main and built React UI complete E4→E5→E6→E5→E7 and block sta
   ui.setReply(req);await click(ui,'run2');input(ui.win,'review','Проверены все поля');await click(ui,'accept2');
   ui.setReply(f.plan);await click(ui,'run3');await click(ui,'accept3');
   ui.$('canvasLibraries').click();await until(()=>ui.$('canvasLibrary').querySelectorAll('input').length===3);
-  assert.match(ui.$('canvasRuntimeStatus').textContent,/main: e4-manual-edits-v11/);
+  assert.match(ui.$('canvasRuntimeStatus').textContent,/main: e4-form-first-v12/);
   assert.equal(ui.$('prepare4').disabled,true);assert.equal(ui.$('canvasLibrary').querySelectorAll('input:checked').length,0);
   ui.$('canvasSelectAll').click();assert.equal(ui.$('canvasLibrary').querySelectorAll('input:checked').length,3);
   ui.$('canvasSelectNone').click();assert.equal(ui.$('prepare4').disabled,true);
   for(const checkbox of ui.$('canvasLibrary').querySelectorAll('input')){checkbox.checked=checkbox.value!=='icons';checkbox.dispatchEvent(new ui.win.Event('change',{bubbles:true}));}
   f.page.selection=[]; // The frame saved in E1 remains the target after canvas focus changes.
-  await click(ui,'prepare4');assert.equal(ui.$('bindings4').querySelectorAll('select').length,6);assert.equal(ui.$('apply4').disabled,false);
+  await click(ui,'prepare4');assert.equal(ui.$('bindings4').querySelectorAll('select').length,4);assert.equal(ui.$('apply4').disabled,false);
   assert.deepEqual(catalogReads,['fields','layout']);assert.match(ui.$('preview4').textContent,/Прочитано библиотек: 2/);
   assert.match(ui.$('bindings4').textContent,/fields \[fields\]/);assert.match(ui.$('bindings4').textContent,/layout \[layout\]/);
   assert.ok([...ui.$('bindings4').querySelectorAll('details')].every(d=>!d.open));assert.ok([...ui.$('bindings4').querySelectorAll('select')].every(s=>s.value));
   assert.equal(ui.sent.filter(m=>m.type==='labCanvas'&&m.command==='candidates').length,0);
   assert.equal(ui.sent.findLast(m=>m.type==='labCanvas'&&m.command==='prepare').input.libraryKeys.join(','),'fields,layout');
   await click(ui,'apply4');assert.equal(f.page.children.length,2);assert.equal(ui.$('run6').disabled,true);
-  input(ui.win,'review5','Сверены Island и отдельные финальные статусы; ограничения приняты');await click(ui,'accept5');assert.equal(ui.$('run7').disabled,false);
+  input(ui.win,'review5','Сверены Island; финальные статусы отложены; ограничения приняты');await click(ui,'accept5');assert.equal(ui.$('run7').disabled,false);
   ui.$('revisionTarget').value='name';ui.$('revisionTarget').dispatchEvent(new ui.win.Event('change'));input(ui.win,'revisionText','Заменить Имя на Получатель');
   ui.setReply({changes:[{op:'setText',id:'name',text:'Получатель'}],questions:[],limitations:[]});await click(ui,'run6');assert.equal(ui.$('apply6').disabled,false);
   await click(ui,'apply6');assert.equal(ui.$('run7').disabled,true);assert.match(ui.$('auditPreview5').textContent,/Получатель/);
   input(ui.win,'review5','Подпись изменена; адрес сохранён');await click(ui,'accept5');
-  ui.setReply({entryId:'form',nodes:[{id:'form',title:'Заявка',kind:'form',itemIds:['name','address'],requirementIds:['r1','r2']},{id:'ok',title:'Отправлено',kind:'status',itemIds:['success'],requirementIds:['r3']},{id:'fail',title:'Отклонено',kind:'status',itemIds:['failure'],requirementIds:['r3']}],edges:[{id:'e1',from:'form',to:'ok',event:'Отправка',condition:'Принято',requirementIds:['r3']},{id:'e2',from:'form',to:'fail',event:'Отказ',condition:'Отклонено',requirementIds:['r3']}],questions:[],limitations:[]});
+  ui.setReply({entryId:'form',nodes:[{id:'form',title:'Заявка',kind:'form',itemIds:['name','address'],requirementIds:['r1','r2','r3']}],edges:[],questions:[],limitations:['Финальные экраны StatusTracker отложены']});
   await click(ui,'run7');assert.equal(ui.$('accept7').disabled,false);assert.match(ui.$('flowPreview7').textContent,/Получатель/);
   await click(ui,'accept7');await click(ui,'download7');assert.equal(ui.blobs.length,3);assert.match(await ui.blobs[0].text(),/Получатель/);
   f.page.children.find(n=>n.name==='ChatToDesign · E4').x+=10;

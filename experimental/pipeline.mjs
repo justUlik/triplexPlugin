@@ -6,10 +6,10 @@ const text=(v,max=6000)=>typeof v==='string'&&Boolean(v.trim())&&v.length<=max;
 const strings=v=>Array.isArray(v)&&v.length<=256&&v.every(s=>text(s));
 function bad(message){const e=new Error(message);e.status=400;throw e;}
 function snapshot(value){
-  if(!keys(value,['snapshotId','rootId','pinned','elements','views','removed','limitations'])||!text(value.snapshotId,256)||!text(value.rootId,256)||value.pinned!==true||!Array.isArray(value.elements)||!value.elements.length||value.elements.length>512||!strings(value.limitations))bad('Нужен закреплённый снимок E5.');
+  if(!keys(value,['snapshotId','rootId','pinned','elements','views','removed','deferred','limitations'])||!text(value.snapshotId,256)||!text(value.rootId,256)||value.pinned!==true||!Array.isArray(value.elements)||!value.elements.length||value.elements.length>512||!strings(value.limitations))bad('Нужен закреплённый снимок E5.');
   const ids=new Set();
   for(const e of value.elements){
-    if(!keys(e,['id','nodeId','component','label','editable','visible','screen'])||!text(e.id,128)||ids.has(e.id)||!text(e.nodeId,256)||!text(e.component,256)||!text(e.label,3000)||typeof e.editable!=='boolean'||typeof e.visible!=='boolean'||e.screen!==undefined&&!['form','review','signature','result'].includes(e.screen))bad('Повреждён реестр элементов E5.');
+    if(!keys(e,['id','nodeId','labelId','component','label','editable','visible','screen'])||!text(e.id,128)||ids.has(e.id)||!text(e.nodeId,256)||(e.labelId!==undefined&&!text(e.labelId,256))||!text(e.component,256)||!text(e.label,3000)||typeof e.editable!=='boolean'||typeof e.visible!=='boolean'||e.screen!==undefined&&!['form','review','signature','result'].includes(e.screen))bad('Повреждён реестр элементов E5.');
     ids.add(e.id);
   }
   if(value.removed!==undefined){
@@ -17,6 +17,14 @@ function snapshot(value){
     if(!Array.isArray(value.removed)||value.removed.length>512)bad('Неверный список удалённых элементов E5.');
     for(const e of value.removed){
       if(!keys(e,['id','component','label'])||!text(e.id,128)||ids.has(e.id)||!text(e.component,256)||!text(e.label,3000))bad('Неверный список удалённых элементов E5.');
+      ids.add(e.id);
+    }
+  }
+  if(value.deferred!==undefined){
+    // Planned StatusTracker screens intentionally not placed by this E4 pass.
+    if(!Array.isArray(value.deferred)||value.deferred.length>512)bad('Неверный список отложенных элементов E5.');
+    for(const e of value.deferred){
+      if(!keys(e,['id','component','label','reason'])||!text(e.id,128)||ids.has(e.id)||!text(e.component,256)||!text(e.label,3000)||!text(e.reason,3000))bad('Неверный список отложенных элементов E5.');
       ids.add(e.id);
     }
   }
@@ -49,12 +57,12 @@ export function pipelineInput(stage,input){
     ids.add(r.id);
   }
   // Validate the full plan again; the canvas snapshot supplies current, possibly edited labels.
-  const gone=current.removed||[];
+  const gone=[...(current.removed||[]),...(current.deferred||[])];
   const names=[...new Set([...current.elements,...gone].map(e=>e.component))];
   if(!validateFormPlan(input.plan,{requirementIds:[...ids],componentNames:names}).valid)bad('План E7 не соответствует требованиям и реестру E5.');
   const registry=new Map([...current.elements,...gone].map(e=>[e.id,e]));
   if([...input.plan.groups,...input.plan.items].some(e=>!registry.has(e.id)))bad('В снимке E5 отсутствуют элементы плана.');
-  return {data:{snapshot:current,requirements:input.requirements,rules:input.plan.rules,questions:input.plan.questions,limitations:input.plan.limitations,screenAssignments:current.elements.map(e=>({id:e.id,screen:e.screen||'form'}))},context:{snapshotId:current.snapshotId,requirementIds:[...ids],elements:current.elements,views:current.views||[]}};
+  return {data:{snapshot:current,requirements:input.requirements,rules:input.plan.rules,questions:input.plan.questions,limitations:input.plan.limitations,screenAssignments:current.elements.map(e=>({id:e.id,screen:e.screen||'form'}))},context:{snapshotId:current.snapshotId,requirementIds:[...ids],elements:current.elements,views:current.views||[],deferred:current.deferred||[]}};
 }
 export function validateRevision(value,context){
   const errors=[];
@@ -104,6 +112,6 @@ export function userflowDocuments(graph,input){
   const line=s=>String(s).replace(/[\r\n]+/g,' ').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/`/g,'&#96;').replace(/\\/g,'&#92;').replace(/\[/g,'&#91;').replace(/\]/g,'&#93;').replace(/\(/g,'&#40;').replace(/\)/g,'&#41;').replace(/\|/g,'&#124;');
   const names=new Map(graph.nodes.map((n,i)=>[n.id,'n'+i]));
   const mermaid=['flowchart TD',...graph.nodes.map(n=>'  '+names.get(n.id)+'["'+line(n.title)+'"]'),...graph.edges.map(e=>'  '+names.get(e.from)+' -->|"'+line(e.event+(e.condition?' · '+e.condition:''))+'"| '+names.get(e.to))].join('\n');
-  const markdown=['# Описание сценария','', 'Снимок: '+line(input.snapshot.snapshotId),'','## Требования',...input.requirements.map(r=>'- '+line(r.id)+': '+line(r.text)),'','## Состояния',...graph.nodes.map(n=>'- '+line(n.id)+' · '+line(n.title)+' · '+line(n.kind)+': '+n.itemIds.map(line).join(', ')),'','## Элементы',...input.snapshot.elements.map(e=>'- '+line(e.id)+' · '+line(e.component)+' · '+line(e.label)+(e.visible?'':' (скрыт)')),...(input.snapshot.removed?.length?['','## Удалено вручную',...input.snapshot.removed.map(e=>'- '+line(e.id)+' · '+line(e.component)+' · '+line(e.label))]:[]),'','## Композиция экранов',...(input.snapshot.views||[]).map(view=>'- '+line(view.screen)+': данные для чтения — '+view.contextIds.map(line).join(', ')+'; панель — '+view.panelIds.map(line).join(', ')),'','## Правила',...input.plan.rules.map(r=>'- '+line(r.text)),'','## Переходы',...graph.edges.map(e=>'- '+line(e.from)+' → '+line(e.to)+': '+line(e.event)+(e.condition?' — '+line(e.condition):'')),'','## Открытые вопросы',...[...new Set([...input.plan.questions,...graph.questions])].map(q=>'- '+line(q)),'','## Ограничения',...[...new Set([...input.snapshot.limitations,...input.plan.limitations,...graph.limitations])].map(q=>'- '+line(q)),'','## Userflow','```mermaid',mermaid,'```',''].join('\n');
+  const markdown=['# Описание сценария','', 'Снимок: '+line(input.snapshot.snapshotId),'','## Требования',...input.requirements.map(r=>'- '+line(r.id)+': '+line(r.text)),'','## Состояния',...graph.nodes.map(n=>'- '+line(n.id)+' · '+line(n.title)+' · '+line(n.kind)+': '+n.itemIds.map(line).join(', ')),'','## Элементы',...input.snapshot.elements.map(e=>'- '+line(e.id)+' · '+line(e.component)+' · '+line(e.label)+(e.visible?'':' (скрыт)')),...(input.snapshot.removed?.length?['','## Удалено вручную',...input.snapshot.removed.map(e=>'- '+line(e.id)+' · '+line(e.component)+' · '+line(e.label))]:[]),...(input.snapshot.deferred?.length?['','## Отложено на холсте',...input.snapshot.deferred.map(e=>'- '+line(e.id)+' · '+line(e.component)+' · '+line(e.label)+': '+line(e.reason))]:[]),'','## Композиция экранов',...(input.snapshot.views||[]).map(view=>'- '+line(view.screen)+': данные для чтения — '+view.contextIds.map(line).join(', ')+'; панель — '+view.panelIds.map(line).join(', ')),'','## Правила',...input.plan.rules.map(r=>'- '+line(r.text)),'','## Переходы',...graph.edges.map(e=>'- '+line(e.from)+' → '+line(e.to)+': '+line(e.event)+(e.condition?' — '+line(e.condition):'')),'','## Открытые вопросы',...[...new Set([...input.plan.questions,...graph.questions])].map(q=>'- '+line(q)),'','## Ограничения',...[...new Set([...input.snapshot.limitations,...input.plan.limitations,...graph.limitations])].map(q=>'- '+line(q)),'','## Userflow','```mermaid',mermaid,'```',''].join('\n');
   return {markdown,mermaid};
 }

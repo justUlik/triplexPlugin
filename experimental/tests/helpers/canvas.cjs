@@ -10,8 +10,8 @@ function fixture(){
     detachInstance(){const n=new Node('FRAME',this.name);for(const c of [...this.children])n.appendChild(c);if(this.parent)this.parent.appendChild(n);this.remove();return n;}
   }
   const page=new Node('PAGE','Test'),source=new Node('FRAME','Original');source.resize(800,708);page.appendChild(source);page.selection=[source];
-  const library=new Map(['Island','TextField','StatusTracker','Button'].map(type=>{
-    const c=new Node('COMPONENT',type);c.key=type+'-key';c.createInstance=()=>{const n=new Node('INSTANCE',type);n.mainComponent=c;page.appendChild(n);return n;};return[c.key,c];
+  const library=new Map(['Island','TextField','StatusTracker','Button','Title','Text','Caption'].map(type=>{
+    const c=new Node('COMPONENT',type);c.key=type+'-key';c.createInstance=()=>{const n=new Node('INSTANCE',type);n.mainComponent=c;if(['Title','Text','Caption'].includes(type)){const slot=new Node('TEXT',type==='Title'?'Title':'Label');slot.characters=type==='Title'?'Title':'Label';n.appendChild(slot);}page.appendChild(n);return n;};return[c.key,c];
   }));
   const api={currentPage:page,getNodeById:id=>{const n=nodes.get(id);return n&&!n.removed?n:null;},
     getLibraryListAsync:async()=>[{key:'lib',name:'Components',subscribed:true}],

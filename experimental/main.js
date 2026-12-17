@@ -1389,7 +1389,23 @@ function labBindingStatus(value){
 function labBindingVariantWords(path){
   return labBindingWords(path).replace(/\b(?:disabled|hover|focused|focus|pressed|loading|readonly|read only|error|invalid|required|checked|selected|success)(?:\s*=\s*|\s+)(?:false|off|no|0|нет|ложь)\b/g,'').replace(/(?:no error|без ошиб\S*)/g,'');
 }
-function labBindingEntries(plan){return [...plan.groups.filter(g=>g.component).map(g=>({...g,label:g.title})),...plan.items];}
+function labDeferredStatuses(plan){
+  return (plan.items||[]).filter(i=>i.component==='StatusTracker').map(i=>({id:i.id,component:i.component,label:i.label,reason:'Финальные экраны отложены до отдельного шага после приёмки формы и подписи.'}));
+}
+// StatusTracker stays in the E3 plan, but this pass of E4 does not bind or place final result screens.
+function labBindingEntries(plan){return [...plan.groups.filter(g=>g.component).map(g=>({...g,label:g.title})),...plan.items.filter(i=>i.component!=='StatusTracker')];}
+function labPickTypographyKey(candidates,type){
+  const ranked=[];
+  for(const c of candidates.values()){
+    if((c.knowledgeName||c.bindingType)!==type)continue;
+    const words=labBindingVariantWords(c.path||c.label);let score=1000;
+    if(/(?:default|normal|enabled|\brest\b|\bidle\b|по умолчанию|обычн|базов)/.test(words))score+=100;
+    if(/(?:disabled|hover|focus|pressed|inverse|error|invalid|недоступ|неактив)/.test(words))score-=800;
+    ranked.push({key:c.key,score,path:c.path||c.label});
+  }
+  ranked.sort((a,b)=>b.score-a.score||a.path.localeCompare(b.path)||a.key.localeCompare(b.key));
+  return ranked[0]?.key||null;
+}
 function labRecommendBinding(entry,plan,candidates){
   const type=entry.component,context=[entry.label,entry.description||''].join(' '),rules=plan.rules.filter(r=>r.targets.includes(entry.id));
   const ruleStates=[...new Set(rules.map(r=>labBindingStatus(r.text)).filter(Boolean))];
@@ -1521,10 +1537,11 @@ async function labFillComponent(api, instance, item, sample=null) {
     for(const font of fonts){if(!font||typeof font.family!=='string')throw new Error('Не удалось определить шрифт внутреннего текста E4.');await api.loadFontAsync(font);}
     n.characters=value;n.visible=true;
   }
-  if(primary){await write(primary,item.label);if(typography||item.component==='StatusTracker'){primary.fontSize=item.component==='Text'||item.component==='CodeText'?16:24;primary.fills=[{type:'SOLID',color:{r:0.12,g:0.14,b:0.16}}];}}
+  // Keep library typography: write characters only, never overwrite fontSize/fills/styles of recognized slots.
+  if(primary)await write(primary,item.label);
   if(description&&item.description)await write(description,item.description);
   const amountTexts=item.component==='Amount'?texts.filter(n=>matches('value').includes(n)||/\d/.test(n.characters)&&/^[\d\s.,₽$€ррубRUB—–-]+$/i.test(n.characters)):[];
-  if(amountTexts.length===1){await write(amountTexts[0],item.value||sample?.value||'—');amountTexts[0].fontSize=24;amountTexts[0].fills=[{type:'SOLID',color:{r:0.12,g:0.14,b:0.16}}];}
+  if(amountTexts.length===1)await write(amountTexts[0],item.value||sample?.value||'—');
   const placeholderTexts=texts.filter(n=>['type code','placeholder','введите код'].includes(normalize(n.characters))||normalize(n.name)==='placeholder');
   if(item.component==='SMSField'&&placeholderTexts.length===1)await write(placeholderTexts[0],'Введите код');
   let sampleSlot=amountTexts.length===1?amountTexts[0]:null;
@@ -1566,7 +1583,7 @@ async function labFillComponent(api, instance, item, sample=null) {
   return {label:primary,value:sampleSlot,description:description&&item.description?description:null,warnings:[...(!primary&&item.component!=='Amount'?['Внутренняя подпись не определена однозначно; использован внешний текст.']:[]),...(item.description&&!description?['Внутреннее пояснение не определено однозначно; использован внешний текст.']:[])]};
 }
 
-const labCanvasProtocol='e4-manual-edits-v11';
+const labCanvasProtocol='e4-form-first-v12';
 function labCanvasReference(node){
   // E4 uses the FRAME as a position/size reference, never as a tree to inspect.
   return JSON.stringify({id:node.id,type:node.type,name:node.name,parentId:node.parent?.id,removed:node.removed,locked:node.locked,x:node.x,y:node.y,width:node.width,height:node.height,absoluteTransform:node.absoluteTransform});
@@ -1614,7 +1631,7 @@ function labCreateCanvasRuntime(api){
       const text=e.lastLabel||e.id;
       if(!node){removed.push({id:e.id,component:e.component,label:text});continue;}
       // A deleted outer caption leaves the component in place: it is still part of the layout, just not editable by E6.
-      elements.push({id:e.id,nodeId:node.id,component:e.component,label:text,editable:Boolean(label)&&label.type==='TEXT',visible:node.visible!==false||Boolean(label)&&label.parent?.id===node.parent?.id&&label.visible!==false,screen:e.screen||'form'});
+      elements.push({id:e.id,nodeId:node.id,labelId:label?label.id:undefined,component:e.component,label:text,editable:Boolean(label)&&label.type==='TEXT',visible:node.visible!==false||Boolean(label)&&label.parent?.id===node.parent?.id&&label.visible!==false,screen:e.screen||'form'});
     }
     if(!elements.length)throw new Error('В результате не осталось элементов, созданных E4. Удалите результат с холста, нажмите «Откат» и создайте его заново.');
     const present=new Set(elements.map(e=>e.id));
@@ -1627,7 +1644,7 @@ function labCreateCanvasRuntime(api){
     const manualChanges=stamp!==a.writeStamp;
     a.hasManualChanges=Boolean(a.hasManualChanges||manualChanges);
     const limitations=[...(removed.length?['Удалены вручную после E4 и исключены из реестра: '+removed.map(e=>'«'+e.label+'» ['+e.component+']').join(', ')+'.']:[]),...a.limitations];
-    a.snapshot={snapshotId:uid('snapshot'),rootId:a.root.id,pinned:false,elements,views,removed,limitations};
+    a.snapshot={snapshotId:uid('snapshot'),rootId:a.root.id,pinned:false,elements,views,removed,deferred:a.deferred||[],limitations};
     a.snapshotStamp=stamp;
     return {snapshot:a.snapshot,manualChanges,rootId:a.root.id,checks:{elementsPresent:!removed.length,treeReadable:true,sourceReferenceUnchanged:Boolean(find(a.frameId)&&labCanvasReference(find(a.frameId))===a.sourceStamp)},warnings:limitations};
   }
@@ -1645,6 +1662,7 @@ function labCreateCanvasRuntime(api){
     if(typeof api.getLibraryByKeyAsync!=='function')throw new Error('API библиотеки недоступен.');
     const libraries=await labLibraries(api);
     if(requested.some(key=>!libraries.some(l=>l.key===key)))throw new Error('Одна из выбранных библиотек больше не подключена.');
+    d.textStyles=[];
     for(const lib of libraries.filter(l=>requested.includes(l.key))){
       try{
         const data=await api.getLibraryByKeyAsync(lib.key);
@@ -1656,6 +1674,12 @@ function labCreateCanvasRuntime(api){
         }
         catalogs.push({key:lib.key,name:lib.name,componentCount:components.length});
         if(!components.length)warnings.push('Библиотека «'+lib.name+'» не содержит доступных компонентов.');
+        for(const style of Array.isArray(data?.styleList)?data.styleList:[]){
+          if(!style||typeof style!=='object'||!style.key)continue;
+          const kind=String(style.styleType||style.type||'').toUpperCase();
+          if(kind&&!kind.includes('TEXT'))continue;
+          d.textStyles.push({key:style.key,name:labText(style.name||style.key),libraryKey:lib.key,libraryName:lib.name});
+        }
       }catch(error){throw new Error('Не удалось прочитать выбранную библиотеку «'+lib.name+'»: '+error.message);}
       sourceCurrent(d);
     }
@@ -1668,8 +1692,11 @@ function labCreateCanvasRuntime(api){
       const recommendation=labRecommendBinding(entry,d.plan,candidates);
       return {id:entry.id,label:entry.label,component:entry.component,selectedKey:recommendation.candidate?.key||'',selectedCandidate:recommendation.candidate?candidateSummary(recommendation.candidate):null,confidence:recommendation.confidence,reason:recommendation.reason,exactCount:exact.length,candidateCount:[...candidates.values()].filter(c=>c.knowledgeName===entry.component).length+unknownCount};
     });
+    d.typographyKeys={Title:labPickTypographyKey(candidates,'Title'),Text:labPickTypographyKey(candidates,'Text'),Caption:labPickTypographyKey(candidates,'Caption')};
+    d.deferred=labDeferredStatuses(d.plan);
     const recommendationSummary={total:choices.length,proposed:choices.filter(c=>c.selectedKey).length,review:choices.filter(c=>c.selectedKey&&c.confidence!=='high').length,missing:choices.filter(c=>!c.selectedKey).length};
-    return {draftId:d.id,frameId:frame.id,mockData:d.mockData,choices,recommendationSummary,warnings,catalogs,runtimeRevision:labCanvasProtocol,scanScope:'libraries-only',scannedNodes:0,limitations:['Island создаётся из выбранного компонента с отсоединением экземпляра и заменой его содержимого.','Однозначные текстовые слоты заполняются внутри экземпляров; при неизвестной структуре используется внешний текст с предупреждением. Вариант выбирается по реальному ключу. Required, options и значения полей не устанавливаются автоматически; интерактивность и бизнес-правила не исполняются.','Каждый исход имеет отдельный экран с данными заявления слева и панелью StatusTracker справа; на узком экране панель располагается ниже. Исходный FRAME сохраняется.','Откат и реестр доступны в текущем сеансе плагина.']};
+    const deferredNote=d.deferred.length?'Финальные экраны StatusTracker ('+d.deferred.map(e=>'«'+e.label+'»').join(', ')+') отложены: на холст ставятся form/review/signature; исходы остаются в плане для позднего шага.':'';
+    return {draftId:d.id,frameId:frame.id,mockData:d.mockData,choices,recommendationSummary,deferred:d.deferred,typographyKeys:d.typographyKeys,warnings:[...warnings,...(deferredNote?[deferredNote]:[])],catalogs,runtimeRevision:labCanvasProtocol,scanScope:'libraries-only',scannedNodes:0,limitations:['Island создаётся из выбранного компонента с отсоединением экземпляра и заменой его содержимого.','Однозначные текстовые слоты заполняются внутри экземпляров без перезаписи fontSize/fills; при неизвестной структуре используется текст из библиотечной типографики или стиль, иначе внешний текст с предупреждением. Required, options и значения полей не устанавливаются автоматически.','Экраны StatusTracker в этом прогоне не создаются. Review и signature сохраняются; сведения формы зеркалятся на них слева от панели. Исходный FRAME сохраняется.','Откат и реестр доступны в текущем сеансе плагина.',...(deferredNote?[deferredNote]:[])]};
   }
   function candidateSummary(c){return {key:c.key,label:c.label,knowledgeName:c.knowledgeName||c.bindingType,variant:c.path||c.label,libraryKeys:c.libraries.map(l=>l.key)};}
   function candidatePage(input){
@@ -1696,19 +1723,50 @@ function labCreateCanvasRuntime(api){
     sourceCurrent(d);
     const entriesToBind=labBindingEntries(d.plan),ids=new Set(entriesToBind.map(e=>e.id));
     if(Object.keys(input.bindings).some(id=>!ids.has(id)))throw new Error('Неизвестный элемент сопоставления E4.');
-    const dataCount=d.plan.items.filter(i=>!labContextExcluded.includes(i.component)).length;
-    const contextScreenCount=d.plan.items.filter(i=>i.component==='StatusTracker').length+2;
+    const deferred=d.deferred||labDeferredStatuses(d.plan);
+    const dataCount=d.plan.items.filter(i=>i.component!=='StatusTracker'&&!labContextExcluded.includes(i.component)).length;
+    const contextScreenCount=2; // form companions only: review/signature — StatusTracker screens are deferred
     if((dataCount*2+d.plan.groups.length*2)*contextScreenCount>3800)throw new Error('Слишком много данных и экранов для одного результата E4. Разделите сценарий на несколько прогонов.');
-    const components=new Map(),imports=new Map();
+    const components=new Map(),imports=new Map(),typography=new Map();
+    async function importKey(key,label){
+      let c=imports.get(key);
+      if(!c){c=await api.importComponentByKeyAsync(key);imports.set(key,c);sourceCurrent(d);}
+      if(c?.type!=='COMPONENT'||typeof c.createInstance!=='function')throw new Error('Не удалось импортировать '+(label||key)+'.');
+      return c;
+    }
     for(const entry of entriesToBind){
       const key=input.bindings[entry.id];if(!d.candidates.has(key))throw new Error('Не выбран реальный компонент для «'+entry.label+'».');
       const candidate=d.candidates.get(key),known=candidate.knowledgeName;
       if(known&&known!==entry.component)throw new Error('Компонент '+known+' не соответствует типу '+entry.component+'.');
-      let c=imports.get(key);
-      if(!c){c=await api.importComponentByKeyAsync(key);imports.set(key,c);}
-      sourceCurrent(d);
-      if(c?.type!=='COMPONENT'||typeof c.createInstance!=='function')throw new Error('Не удалось импортировать '+entry.component+'.');
-      components.set(entry.id,c);
+      components.set(entry.id,await importKey(key,entry.component));
+    }
+    for(const [type,key] of Object.entries(d.typographyKeys||{})){
+      if(!key)continue;
+      try{typography.set(type,await importKey(key,type));}
+      catch(error){/* typography is best-effort; fallback text warns below */}
+    }
+    const styleImports=new Map();
+    async function importStyle(key){
+      if(styleImports.has(key))return styleImports.get(key);
+      if(typeof api.importStyleByKeyAsync!=='function')return null;
+      try{const style=await api.importStyleByKeyAsync(key);styleImports.set(key,style||null);sourceCurrent(d);return style||null;}
+      catch{styleImports.set(key,null);return null;}
+    }
+    function pickTextStyle(role){
+      const styles=d.textStyles||[];
+      if(!styles.length)return null;
+      const words=s=>labBindingWords(s);
+      const prefer={title:/(?:title|заголов)/,label:/(?:label|caption|подп|мелк|secondary)/,body:/(?:body|text|основн|paragraph)/,caption:/(?:caption|hint|helper|мелк)/}[role]||null;
+      const ranked=styles.map(style=>{
+        const w=words(style.name);let score=0;
+        if(prefer&&prefer.test(w))score+=50;
+        if(role==='title'&&/(?:h1|h2|display)/.test(w))score+=40;
+        if(role==='body'&&/(?:body|paragraph|text)/.test(w))score+=30;
+        if(role==='caption'&&/(?:caption|hint|small)/.test(w))score+=40;
+        if(/(?:disabled|error|inverse|link)/.test(w))score-=20;
+        return {style,score};
+      }).sort((a,b)=>b.score-a.score||a.style.name.localeCompare(b.style.name));
+      return ranked[0]?.score>0?ranked[0].style:ranked[0]?.style||null;
     }
     const fonts=await api.listAvailableFontsAsync();sourceCurrent(d);
     const font=fonts.map(f=>f.fontName).find(f=>f.family==='Inter'&&f.style==='Regular')||fonts.map(f=>f.fontName).find(f=>f.style==='Regular');
@@ -1723,44 +1781,74 @@ function labCreateCanvasRuntime(api){
       root.x=(frame.absoluteTransform?.[0]?.[2]??frame.x??0)+(frame.width||800)+64;root.y=frame.absoluteTransform?.[1]?.[2]??frame.y??0;
       api.currentPage.appendChild(root);
       const entries=[],groups=new Map(),cursors=new Map(),layoutRanks=new Map(),mirrors=new Map(),warnings=[];
-      const tight=new Set(),resultScreens=new Set(),muted=[{type:'SOLID',color:{r:.45,g:.47,b:.49}}];
+      const tight=new Set();
+      let usedPlainText=false;
       function groupContext(e,depth=0){const g=depth<64&&d.plan.groups.find(g=>g.id===e.parentId);return g?g.title+' '+groupContext(g,depth+1):'';}
       const samples=new Map(d.plan.items.map(item=>[item.id,d.mockData?labMockValue(item,groupContext(item)):item.value!==undefined?{value:item.value,source:'plan'}:null]));
       function makeFrame(parent,name,x=0){const n=own(api.createFrame());n.name=name;n.fills=[];n.clipsContent=false;n.layoutMode='NONE';parent.appendChild(n);n.x=x;n.y=0;n.resize(width,120);cursors.set(n.id,24);return n;}
-      function makeText(parent,value,y,size=16){const n=own(api.createText());n.fontName=font;n.fontSize=size;n.characters=value;n.fills=[{type:'SOLID',color:{r:0.12,g:0.14,b:0.16}}];parent.appendChild(n);n.x=24;n.y=y;n.resize(Math.max(100,parent.width-48),Math.max(24,n.height||24));n.textAutoResize='HEIGHT';return n;}
+      async function placeText(parent,value,y,role='body',name){
+        const preferred=role==='title'?'Title':role==='caption'||role==='label'?'Caption':'Text';
+        const order=role==='title'?['Title','Text','Caption']:role==='caption'||role==='label'?['Caption','Text','Title']:['Text','Caption','Title'];
+        for(const type of order){
+          const component=typography.get(type);if(!component)continue;
+          const instance=own(component.createInstance());parent.appendChild(instance);instance.name=(name||type)+' · '+String(value).slice(0,40);
+          const content=await labFillComponent(api,instance,{component:type,label:value},null);sourceCurrent(d);
+          instance.x=24;instance.y=y;
+          const available=Math.max(100,parent.width-48);
+          if(instance.width>available||!['Title','Caption'].includes(type)){
+            if(instance.layoutMode==='HORIZONTAL')instance.primaryAxisSizingMode='FIXED';
+            if(instance.layoutMode==='VERTICAL')instance.counterAxisSizingMode='FIXED';
+            instance.resize(available,instance.height);
+          }
+          if(content.label)return {node:instance,labelId:content.label.id,source:'component:'+type};
+          instance.remove();
+        }
+        const styleMeta=pickTextStyle(role);
+        const n=own(api.createText());n.fontName=font;n.characters=value;parent.appendChild(n);n.x=24;n.y=y;n.resize(Math.max(100,parent.width-48),Math.max(24,n.height||24));n.textAutoResize='HEIGHT';
+        if(name)n.name=name;
+        if(styleMeta){
+          const style=await importStyle(styleMeta.key);
+          if(style&&typeof n.setTextStyleIdAsync==='function'){try{await n.setTextStyleIdAsync(style.id||style);return {node:n,labelId:n.id,source:'style:'+styleMeta.name};}catch{}}
+          if(style&&('textStyleId' in n)){try{n.textStyleId=style.id||style;return {node:n,labelId:n.id,source:'style:'+styleMeta.name};}catch{}}
+        }
+        // Last resort only: no library typography and no usable text style.
+        n.fontSize=role==='title'?24:role==='caption'||role==='label'?14:16;
+        n.fills=[{type:'SOLID',color:role==='label'||role==='caption'?{r:.45,g:.47,b:.49}:{r:0.12,g:0.14,b:0.16}}];
+        usedPlainText=true;
+        return {node:n,labelId:n.id,source:'plain'};
+      }
       const form=makeFrame(root,'Исходная форма'),screens=new Map([['form',form]]);
       let screenIndex=0;
       function screenFor(name){if(!screens.has(name))screens.set(name,makeFrame(root,name==='review'?'Проверка данных':'Подпись',++screenIndex*(width+64)));return screens.get(name);}
       function screenOf(e){return e.screen||(e.parentId===null?'form':screenOf(d.plan.groups.find(g=>g.id===e.parentId)));}
 
-      if(d.mockData){const mark=makeText(form,'Моковые данные · пример заполнения',24,12);layoutRanks.set(mark.id,-2);cursors.set(form.id,mark.y+mark.height+16);}
+      if(d.mockData){const mark=await placeText(form,'Моковые данные · пример заполнения',24,'caption','Моковые данные');layoutRanks.set(mark.node.id,-2);cursors.set(form.id,mark.node.y+mark.node.height+16);}
       function cursor(n){return cursors.get(n.id)||24;}
       function finish(n,y){cursors.set(n.id,y);if(n.height<y+24)n.resize(n.width,y+24);}
-      function group(g){
+      async function group(g){
         if(groups.has(g.id))return groups.get(g.id);
-        const parent=g.parentId===null?screenFor(screenOf(g)):group(d.plan.groups.find(p=>p.id===g.parentId));
+        const parent=g.parentId===null?screenFor(screenOf(g)):await group(d.plan.groups.find(p=>p.id===g.parentId));
         let n;
         if(g.component){const instance=own(components.get(g.id).createInstance());n=own(instance.detachInstance());for(const child of [...n.children])child.remove();}
         else n=own(api.createFrame());
         n.layoutMode='NONE';n.primaryAxisSizingMode='FIXED';n.counterAxisSizingMode='FIXED';n.paddingTop=24;n.paddingBottom=24;n.paddingLeft=24;n.paddingRight=24;n.itemSpacing=16;
         parent.appendChild(n);n.name=g.title;n.x=24;n.y=cursor(parent);n.clipsContent=false;n.resize(Math.max(200,parent.width-48),80);cursors.set(n.id,24);groups.set(g.id,n);
-        const title=makeText(n,g.title,24,20);entries.push({id:g.id,nodeId:n.id,labelId:title.id,component:g.component||'Group',screen:screenOf(g)});finish(n,24+title.height+16);finish(parent,n.y+n.height+24);return n;
+        const title=await placeText(n,g.title,24,'title','Заголовок группы');entries.push({id:g.id,nodeId:n.id,labelId:title.labelId,component:g.component||'Group',screen:screenOf(g)});finish(n,24+title.node.height+16);finish(parent,n.y+n.height+24);return n;
       }
-      d.plan.groups.forEach(group);
+      for(const g of d.plan.groups)await group(g);
       for(const item of d.plan.items){
-        const isStatus=item.component==='StatusTracker';
-        const parent=isStatus?makeFrame(root,'Результат · '+item.label,(++screenIndex)*(width+64)):item.parentId===null?screenFor(screenOf(item)):groups.get(item.parentId);
-        if(isStatus)resultScreens.add(parent);
+        if(item.component==='StatusTracker')continue; // deferred: kept in plan/snapshot.deferred, not placed
+        const parent=item.parentId===null?screenFor(screenOf(item)):groups.get(item.parentId);
         const instance=own(components.get(item.id).createInstance());parent.appendChild(instance);instance.name=item.component+' · '+item.label;
         const content=await labFillComponent(api,instance,item,samples.get(item.id));sourceCurrent(d);
         for(const warning of content.warnings)warnings.push(item.label+': '+warning);
-        const label=content.label||makeText(parent,item.label,cursor(parent));
-        if(!content.label&&!isStatus)parent.appendChild(instance);
+        let label=content.label,labelId=content.label?.id;
+        if(!label){const placed=await placeText(parent,item.label,cursor(parent),'label','Подпись · '+item.id);label=placed.node;labelId=placed.labelId;}
         const rank=item.component==='Title'?-1:item.component==='Button'?1:0;
         if(item.parentId===null){layoutRanks.set(label.id,rank);layoutRanks.set(instance.id,rank);}
         instance.x=24;instance.y=content.label?cursor(parent):label.y+label.height+8;
         const available=Math.max(100,parent.width-48);
-        if(!['Button','Checkbox','Radio','Amount','StatusTracker'].includes(item.component)){
+        if(!['Button','Checkbox','Radio','Amount'].includes(item.component)){
           if(instance.layoutMode==='HORIZONTAL')instance.primaryAxisSizingMode='FIXED';
           if(instance.layoutMode==='VERTICAL')instance.counterAxisSizingMode='FIXED';
           instance.resize(available,instance.height);
@@ -1770,17 +1858,12 @@ function labCreateCanvasRuntime(api){
           instance.visible=false;
           warnings.push(item.label+': шаблон скрыт, так как его текстовые слоты не распознаны. Нужен контракт этого компонента.');
         }
-        if(isStatus){
-          const panelWidth=Math.min(560,available,instance.width);instance.resize(panelWidth,instance.height);instance.x=(parent.width-panelWidth)/2;
-          if(!content.label){instance.y=24;label.fontSize=24;label.x=instance.x;label.y=instance.y+instance.height+24;label.resize(panelWidth,label.height);label.textAlignHorizontal='CENTER';}
-        }
 
-        entries.push({id:item.id,nodeId:instance.id,labelId:label.id,component:item.component,screen:isStatus?'result':screenOf(item)});
+        entries.push({id:item.id,nodeId:instance.id,labelId:labelId||label.id,component:item.component,screen:screenOf(item)});
         let next=Math.max(label.parent===parent?label.y+label.height:0,instance.visible===false?0:instance.y+instance.height)+16;
         const sample=samples.get(item.id);
-        if(sample&&item.component==='Text'&&content.label){content.label.fontSize=14;content.label.fills=muted;}
-        if(sample&&!content.value){const value=makeText(parent,sample.value,next-12);value.name='Пример значения · '+item.id;tight.add(value.id);next=value.y+value.height+16;if(item.parentId===null)layoutRanks.set(value.id,rank);}
-        if(item.description&&!content.description){const note=makeText(parent,item.description,next);if(item.parentId===null)layoutRanks.set(note.id,rank);next=note.y+note.height+16;}
+        if(sample&&!content.value){const value=await placeText(parent,sample.value,next-12,'body','Пример значения · '+item.id);tight.add(value.node.id);next=value.node.y+value.node.height+16;if(item.parentId===null)layoutRanks.set(value.node.id,rank);}
+        if(item.description&&!content.description){const note=await placeText(parent,item.description,next,'body','Пояснение · '+item.id);if(item.parentId===null)layoutRanks.set(note.node.id,rank);next=note.node.y+note.node.height+16;}
         if(item.options?.length)warnings.push(item.label+': варианты выбора сохранены в плане, но не установлены в экземпляре.');
         finish(parent,next);
       }
@@ -1804,41 +1887,39 @@ function labCreateCanvasRuntime(api){
       // These are view mirrors of accepted fields, not new requirements or editable copies.
       const contextItems=d.plan.items.filter(item=>screenOf(item)==='form'&&!labContextExcluded.includes(item.component)&&!(['Text','Caption','CodeText'].includes(item.component)&&!samples.get(item.id)&&labMockSentence(item.label)));
       function mirror(id,node){if(!mirrors.has(id))mirrors.set(id,[]);mirrors.get(id).push(node.id);}
-      function summaryCard(screen,title,groupId,items,x,y,cardWidth){
+      async function summaryCard(screen,title,groupId,items,x,y,cardWidth){
         let card;
         if(groupId&&components.has(groupId)){
           const original=own(components.get(groupId).createInstance());card=own(original.detachInstance());for(const child of [...card.children])child.remove();
         }else {card=own(api.createFrame());card.fills=[{type:'SOLID',color:{r:1,g:1,b:1}}];card.cornerRadius=24;}
         screen.appendChild(card);card.name='Сведения · '+title;card.layoutMode='NONE';card.primaryAxisSizingMode='FIXED';card.counterAxisSizingMode='FIXED';card.clipsContent=false;card.x=x;card.y=y;card.resize(cardWidth,80);
-        const heading=makeText(card,title,24,20);if(groupId)mirror(groupId,heading);
-        let cy=heading.y+heading.height+20,col=0,rowHeight=0;
+        const heading=await placeText(card,title,24,'title','Сведения: заголовок');
+        if(groupId){const labelNode=find(heading.labelId);if(labelNode)mirror(groupId,labelNode);}
+        let cy=heading.node.y+heading.node.height+20,col=0,rowHeight=0;
         const columns=cardWidth>=520?2:1,cellWidth=(cardWidth-48-(columns-1)*24)/columns;
         for(const item of items){
           const sample=samples.get(item.id),paragraph=item.label.length>80||Boolean(item.description&&!sample);
           if(paragraph&&col){cy+=rowHeight+16;col=0;rowHeight=0;}
-          const label=makeText(card,item.label,cy,paragraph?16:14);label.x=24+col*(cellWidth+24);label.resize(paragraph?cardWidth-48:cellWidth,label.height);mirror(item.id,label);
-          if(!paragraph)label.fills=muted;
-          let bottom=label.y+label.height;
+          const label=await placeText(card,item.label,cy,paragraph?'body':'label','Сведения: подпись · '+item.id);label.node.x=24+col*(cellWidth+24);label.node.resize(paragraph?cardWidth-48:cellWidth,label.node.height);const mirrorNode=find(label.labelId)||label.node;mirror(item.id,mirrorNode);
+          let bottom=label.node.y+label.node.height;
           const value=sample?.value||(paragraph?item.description:'—');
-          if(value){const text=makeText(card,value,bottom+4,16);text.name='Сведения: значение · '+item.id;text.x=label.x;text.resize(paragraph?cardWidth-48:cellWidth,text.height);bottom=text.y+text.height;}
+          if(value){const text=await placeText(card,value,bottom+4,'body','Сведения: значение · '+item.id);text.node.x=label.node.x;text.node.resize(paragraph?cardWidth-48:cellWidth,text.node.height);bottom=text.node.y+text.node.height;}
           rowHeight=Math.max(rowHeight,bottom-cy);
           if(paragraph||++col===columns){cy+=rowHeight+16;col=0;rowHeight=0;}
         }
         if(col)cy+=rowHeight+16;
         card.resize(cardWidth,Math.max(100,cy-16+24));return card;
       }
-      function contextScreen(screen){
+      async function contextScreen(screen){
         if(!contextItems.length)return;
         const panelNodes=[...screen.children],wide=width>=880,panelWidth=wide?Math.min(400,Math.max(320,Math.round(width*.32))):width-48,leftWidth=wide?width-72-panelWidth:width-48;
         let headerTop=24;
-        if(d.mockData){const mark=makeText(screen,'Моковые данные · пример заполнения',16,12);mark.fills=muted;headerTop=mark.y+mark.height+8;}
+        if(d.mockData){const mark=await placeText(screen,'Моковые данные · пример заполнения',16,'caption','Моковые данные');headerTop=mark.node.y+mark.node.height+8;}
         const header=own(api.createFrame());screen.appendChild(header);header.name='Шапка заявления';header.layoutMode='NONE';header.fills=[{type:'SOLID',color:{r:1,g:1,b:1}}];header.cornerRadius=24;header.x=24;header.y=headerTop;header.resize(width-48,80);
         const titleItem=d.plan.items.find(i=>i.component==='Title'&&screenOf(i)==='form')||d.plan.items.find(i=>i.component==='Title');
-        const heading=makeText(header,titleItem?.label||frame.name||'Данные операции',24,24);
-        if(titleItem)mirror(titleItem.id,heading);
-        let headerBottom=heading.y+heading.height;
-        // A sent document is usually identified by number and date; shown only as a synthetic example.
-        if(d.mockData&&resultScreens.has(screen)){const stamp=makeText(header,'№ DEMO-001 от 15.01.2027',headerBottom+4,14);stamp.name='Пример номера и даты';stamp.fills=muted;headerBottom=stamp.y+stamp.height;}
+        const heading=await placeText(header,titleItem?.label||frame.name||'Данные операции',24,'title','Шапка: заголовок');
+        if(titleItem){const labelNode=find(heading.labelId);if(labelNode)mirror(titleItem.id,labelNode);}
+        let headerBottom=heading.node.y+heading.node.height;
         header.resize(header.width,headerBottom+24);
         const top=header.y+header.height+24;
         let cy=top;
@@ -1846,7 +1927,7 @@ function labCreateCanvasRuntime(api){
         for(const item of contextItems){const key=item.parentId||'';if(!buckets.has(key))buckets.set(key,[]);buckets.get(key).push(item);}
         for(const [groupId,items] of buckets){
           const groupPlan=d.plan.groups.find(g=>g.id===groupId);
-          const card=summaryCard(screen,groupPlan?.title||'Данные',groupId,items,24,cy,leftWidth);cy+=card.height+24;
+          const card=await summaryCard(screen,groupPlan?.title||'Данные',groupId,items,24,cy,leftWidth);cy+=card.height+24;
         }
         // The state panel is a card of its own. A semantic Island already is one, loose content gets a white card.
         const managed=new Set(groups.values()),loose=panelNodes.some(node=>node.visible!==false&&!managed.has(node)),pad=loose?24:0,inner=panelWidth-pad*2;
@@ -1863,17 +1944,19 @@ function labCreateCanvasRuntime(api){
         }
         pane.resize(panelWidth,Math.max(loose?160:80,py-16+pad));screen.resize(width,Math.max(cy,pane.y+pane.height+24));
       }
-      for(const screen of root.children.filter(node=>node!==form&&node.type==='FRAME'))contextScreen(screen);
+      for(const screen of root.children.filter(node=>node!==form&&node.type==='FRAME'))await contextScreen(screen);
+      if(usedPlainText)warnings.push('Часть служебных текстов создана обычным текстовым блоком: в выбранных библиотеках не нашлись компоненты Title/Text/Caption или текстовые стили.');
       const maxHeight=Math.max(...root.children.map(n=>n.height));root.resize((screenIndex+1)*(width+64)-64,maxHeight);
       sourceCurrent(d);
       function belongs(node,screen){let current=node;for(let depth=0;current&&depth<=100;depth++,current=current.parent)if(current.id===screen.id)return true;return false;}
       const views=root.children.map(screen=>{
         const panelEntries=entries.filter(entry=>belongs(find(entry.nodeId),screen));
-        return {id:screen.id,screen:panelEntries.some(entry=>entry.component==='StatusTracker')?'result':panelEntries[0]?.screen||'form',contextIds:screen!==form&&contextItems.length?contextItems.map(item=>item.id):[],panelIds:panelEntries.map(entry=>entry.id)};
+        return {id:screen.id,screen:panelEntries[0]?.screen||'form',contextIds:screen!==form&&contextItems.length?contextItems.map(item=>item.id):[],panelIds:panelEntries.map(entry=>entry.id)};
       });
-      active={root,frameId:d.frameId,pageId:d.pageId,sourceStamp:referenceStamp,entries,mirrors,views,limitations:[...warnings,...(d.mockData?['Макет содержит синтетические моковые данные. Примеры не являются требованиями или результатом бизнес-расчёта.']:[]),'Тексты заполняются внутри однозначно распознанных слотов. Неизвестные слоты используют внешний текст с предупреждением. Options, required и бизнес-условия не исполняются автоматически.','Альтернативные финальные статусы находятся на отдельных экранах с сохранёнными сведениями заявления. Подпись и результат используют общий контекст данных; моковые значения не являются бизнес-расчётом.','Реестр описывает управляемые внутренние или внешние подписи; остальные внутренние правки проверяются человеком.','Реестр и откат доступны до закрытия плагина.']};
+      const deferredNote=deferred.length?'Финальные экраны StatusTracker отложены: '+deferred.map(e=>'«'+e.label+'»').join(', ')+'. Постройте их отдельным шагом после приёмки формы и подписи.':'';
+      active={root,frameId:d.frameId,pageId:d.pageId,sourceStamp:referenceStamp,entries,mirrors,views,deferred,limitations:[...warnings,...(d.mockData?['Макет содержит синтетические моковые данные. Примеры не являются требованиями или результатом бизнес-расчёта.']:[]),'Тексты заполняются внутри однозначно распознанных слотов без перезаписи стилей библиотеки. Неизвестные слоты используют типографику библиотеки или стиль; иначе внешний текст с предупреждением. Options, required и бизнес-условия не исполняются автоматически.',...(deferredNote?[deferredNote]:[]),'Подпись и проверка данных используют общий контекст формы слева от панели.','Реестр описывает управляемые внутренние или внешние подписи; остальные внутренние правки проверяются человеком.','Реестр и откат доступны до закрытия плагина.']};
       active.writeStamp=labCanvasTree(root);draft=null;
-      return {rootId:root.id,created:true,mockData:d.mockData,mockValues:[...samples].filter(([,sample])=>sample?.source==='mock').map(([id,sample])=>({id,value:sample.value,source:'mock'})),sourceFrame:{id:frame.id,name:frame.name,pageId:d.pageId,width:frame.width,height:frame.height},referenceUpdated:referenceStamp!==d.sourceStamp,appliedBindings:entriesToBind.map(e=>({id:e.id,component:e.component,...candidateSummary(d.candidates.get(input.bindings[e.id]))})),...audit()};
+      return {rootId:root.id,created:true,mockData:d.mockData,deferred,mockValues:[...samples].filter(([,sample])=>sample?.source==='mock').map(([id,sample])=>({id,value:sample.value,source:'mock'})),sourceFrame:{id:frame.id,name:frame.name,pageId:d.pageId,width:frame.width,height:frame.height},referenceUpdated:referenceStamp!==d.sourceStamp,appliedBindings:entriesToBind.map(e=>({id:e.id,component:e.component,...candidateSummary(d.candidates.get(input.bindings[e.id]))})),...audit()};
     }catch(error){for(const node of created.reverse())if(!node.removed)try{node.remove();}catch{}active=null;throw error;}
   }
   function pin(input){const a=snapshotCurrent(input.snapshotId,false);a.snapshot={...a.snapshot,pinned:true};return {snapshot:a.snapshot,rootId:a.root.id};}
@@ -1935,4 +2018,4 @@ if (typeof pixso !== 'undefined') {
     finally { labBusy = false; }
   };
 }
-if (typeof module !== 'undefined') module.exports = {labCatalog,labInspect,labLibraries,labSelectFrame,labCreateCanvasRuntime,labCanvasTree,labCanvasReference,labFillComponent,labMockValue,labCanvasProtocol,labValidateCanvasPlan,labBindingCatalog,labRecommendBinding};
+if (typeof module !== 'undefined') module.exports = {labCatalog,labInspect,labLibraries,labSelectFrame,labCreateCanvasRuntime,labCanvasTree,labCanvasReference,labFillComponent,labMockValue,labCanvasProtocol,labValidateCanvasPlan,labBindingCatalog,labRecommendBinding,labDeferredStatuses,labPickTypographyKey,labBindingEntries};

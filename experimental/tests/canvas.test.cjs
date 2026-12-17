@@ -1,23 +1,25 @@
 const {test}=require('node:test');const assert=require('node:assert/strict');
 const {fixture}=require('./helpers/canvas.cjs');
-const {labCreateCanvasRuntime,labCanvasTree}=require('../main.js');
+const {labCreateCanvasRuntime,labCanvasTree,labRecommendBinding}=require('../main.js');
 async function prepared(f,libraryKeys=['lib']){const runtime=labCreateCanvasRuntime(f.api),preview=await runtime.run('prepare',{plan:f.plan,frameId:f.source.id,libraryKeys});const input={draftId:preview.draftId,bindings:Object.fromEntries(preview.choices.map(c=>[c.id,c.selectedKey]))};return {runtime,preview,input};}
 async function applied(f=fixture()){const p=await prepared(f);const result=await p.runtime.run('apply',p.input);return {...p,f,result};}
+function labelNode(f,result,id){const entry=result.snapshot.elements.find(e=>e.id===id);if(entry.labelId){const labeled=f.api.getNodeById(entry.labelId);if(labeled)return labeled;}const node=f.api.getNodeById(entry.nodeId);const walk=n=>(n.children||[]).flatMap(c=>c.type==='TEXT'?[c]:walk(c));return walk(node).find(n=>n.visible!==false);}
 test('E4 preview reads real candidates without importing or writing; ambiguity remains explicit',async()=>{
   const f=fixture(),before=labCanvasTree(f.page),p=await prepared(f);
-  assert.equal(labCanvasTree(f.page),before);assert.equal(f.imports.length,0);assert.equal(p.preview.choices.length,6);
+  assert.equal(labCanvasTree(f.page),before);assert.equal(f.imports.length,0);assert.equal(p.preview.choices.length,4);assert.equal(p.preview.deferred.length,2);assert.ok(!p.preview.choices.some(c=>c.component==='StatusTracker'));
   const read=f.api.getLibraryByKeyAsync;f.api.getLibraryByKeyAsync=async key=>{const data=await read(key);return {componentList:[...data.componentList,{key:'other',name:'TextField',type:'COMPONENT'}]};};
   const again=await p.runtime.run('prepare',{plan:f.plan,frameId:f.source.id,libraryKeys:['lib']});assert.ok(again.choices.find(c=>c.component==='TextField').selectedKey);assert.equal(again.choices.find(c=>c.component==='TextField').confidence,'low');
   await assert.rejects(p.runtime.run('apply',p.input),/Сначала/);
   await assert.rejects(p.runtime.run('apply',{draftId:again.draftId,bindings:{}}),/Не выбран/);
 });
-test('E4 creates semantic Islands and separate final screens while preserving the original',async()=>{
+test('E4 creates semantic Islands on the form and defers StatusTracker screens',async()=>{
   const f=fixture(),original=labCanvasTree(f.source),{runtime,result}=await applied(f);
   assert.equal(labCanvasTree(f.source),original);assert.equal(f.page.selection[0],f.source);
-  const root=f.api.getNodeById(result.rootId);assert.equal(root.children.length,3);
+  const root=f.api.getNodeById(result.rootId);assert.equal(root.children.length,1);assert.equal(root.children[0].name,'Исходная форма');
   const form=root.children[0];assert.equal(form.children.length,2);assert.ok(form.children[1].y>=form.children[0].y+form.children[0].height);
   assert.equal(result.snapshot.elements.filter(e=>e.component==='Island').length,2);
-  assert.equal(root.children[1].children.find(n=>n.name==='Панель состояния').children.filter(n=>n.type==='INSTANCE').length,1);
+  assert.equal(result.snapshot.elements.some(e=>e.component==='StatusTracker'),false);
+  assert.equal(result.deferred.length,2);assert.equal(result.snapshot.deferred.length,2);assert.match(result.snapshot.limitations.join('\n'),/отложен/);
   assert.equal(result.snapshot.pinned,false);assert.equal(result.checks.sourceReferenceUnchanged,true);
   await assert.rejects(runtime.run('apply',{}),/Сначала|уже/);
   await runtime.run('rollback');assert.equal(root.removed,true);assert.equal(labCanvasTree(f.source),original);
@@ -30,13 +32,13 @@ test('E4 blocks a page change during imports and serializes concurrent commands'
 });
 test('E4 removes every newly created node if rendering fails midway',async()=>{
   const f=fixture(),{runtime,input}=await prepared(f),baseline=[...f.page.children];let count=0;
-  const create=f.api.createText;f.api.createText=()=>{if(++count===3)throw new Error('Text failure');return create();};
-  await assert.rejects(runtime.run('apply',input),/Text failure/);assert.deepEqual(f.page.children,baseline);
+  const create=f.api.createFrame;f.api.createFrame=()=>{if(++count===2)throw new Error('Frame failure');return create();};
+  await assert.rejects(runtime.run('apply',input),/Frame failure/);assert.deepEqual(f.page.children,baseline);
   await assert.rejects(runtime.run('audit'),/недоступен/);
 });
 test('E5 rejects stale pins, rereads manual changes and never rolls them back after pinning',async()=>{
   const {f,runtime,result}=await applied();
-  const label=f.api.getNodeById(result.snapshot.elements.find(e=>e.id==='name').nodeId).parent.children.find(n=>n.type==='TEXT'&&n.characters==='Имя');label.characters='Ручная подпись';
+  const label=labelNode(f,result,'name');label.characters='Ручная подпись';
   await assert.rejects(runtime.run('pin',{snapshotId:result.snapshot.snapshotId}),/изменён/);
   const audit=await runtime.run('audit');assert.equal(audit.manualChanges,true);assert.equal(audit.snapshot.elements.find(e=>e.id==='name').label,'Ручная подпись');
   const pin=await runtime.run('pin',{snapshotId:audit.snapshot.snapshotId});assert.equal(pin.snapshot.pinned,true);
@@ -83,7 +85,7 @@ test('E5/E6 require explicit snapshot IDs and manual alignment changes prevent r
 
 test('a caption moved outside the generated result stops being editable and is never written in the original frame',async()=>{
   const {f,runtime,result}=await applied();const root=f.api.getNodeById(result.rootId);
-  const island=root.children[0].children[0],label=island.children.find(n=>n.type==='TEXT'&&n.characters==='Имя');f.source.appendChild(label);
+  const island=root.children[0].children[0],instance=f.api.getNodeById(result.snapshot.elements.find(e=>e.id==='name').nodeId),label=labelNode(f,result,'name');f.source.appendChild(label);
   const audit=await runtime.run('audit'),entry=audit.snapshot.elements.find(e=>e.id==='name');
   assert.equal(audit.manualChanges,true);assert.deepEqual(audit.snapshot.removed,[]);assert.equal(entry.editable,false);assert.equal(entry.label,'Имя');
   const pin=await runtime.run('pin',{snapshotId:audit.snapshot.snapshotId});
@@ -94,8 +96,7 @@ test('a caption moved outside the generated result stops being editable and is n
 });
 test('E6 rolls back a multi-label edit if any text setter fails',async()=>{
   const {f,runtime,result}=await applied();const pin=await runtime.run('pin',{snapshotId:result.snapshot.snapshotId});
-  const root=f.api.getNodeById(result.rootId),form=root.children[0];
-  const name=form.children[0].children.find(n=>n.type==='TEXT'&&n.characters==='Имя'),address=form.children[1].children.find(n=>n.type==='TEXT'&&n.characters==='Адрес');
+  const name=labelNode(f,result,'name'),address=labelNode(f,result,'address');
   let value=address.characters;Object.defineProperty(address,'characters',{get(){return value;},set(v){if(v==='New address')throw new Error('Setter failure');value=v;}});
   await assert.rejects(runtime.run('revise',{snapshotId:pin.snapshot.snapshotId,targetIds:['name','address'],changes:[{op:'setText',id:'name',text:'New name'},{op:'setText',id:'address',text:'New address'}]}),/Setter failure/);
   assert.equal(name.characters,'Имя');assert.equal(address.characters,'Адрес');
@@ -109,7 +110,7 @@ test('E4 aggregates several libraries and applies components from different cata
   const {runtime,preview,input}=await prepared(f,['fields','layout','statuses']);
   assert.deepEqual(reads,['fields','layout','statuses']);assert.equal(preview.catalogs.length,3);
   assert.equal(preview.choices.find(c=>c.component==='TextField').selectedCandidate.libraryKeys[0],'fields');
-  const result=await runtime.run('apply',input);assert.equal(result.created,true);assert.ok(f.imports.includes('Island-key'));assert.ok(f.imports.includes('StatusTracker-key'));
+  const result=await runtime.run('apply',input);assert.equal(result.created,true);assert.ok(f.imports.includes('Island-key'));assert.equal(f.imports.includes('StatusTracker-key'),false);assert.ok(result.deferred.some(e=>e.id==='success'));
 });
 test('E4 can explicitly select multiple libraries, validates keys and keeps duplicates ambiguous',async()=>{
   const f=fixture(),reads=[];
@@ -145,7 +146,7 @@ test('E4 prepare, apply and E5 never read the source FRAME children',async()=>{
 });
 test('E4 version probe reads neither the canvas nor library APIs',async()=>{
   const api=new Proxy({},{get(){throw new Error('Probe must not access the document');}});
-  const info=await labCreateCanvasRuntime(api).run('version');assert.equal(info.runtimeRevision,'e4-manual-edits-v11');assert.equal(info.scanScope,'libraries-only');
+  const info=await labCreateCanvasRuntime(api).run('version');assert.equal(info.runtimeRevision,'e4-form-first-v12');assert.equal(info.scanScope,'libraries-only');
 });
 
 test('E4 retains all selected large catalogs and pages the complete candidate index',async()=>{
@@ -175,7 +176,7 @@ test('E4 candidate search validates pages and refuses an obsolete draft',async()
   await runtime.run('prepare',{plan:f.plan,frameId:f.source.id,libraryKeys:['lib']});await assert.rejects(runtime.run('candidates',request),/устарело/);
 });
 
-test('E4 proposes normal field variants and different final StatusTracker variants per element',async()=>{
+test('E4 proposes normal field variants and defers StatusTracker while still recommending outcomes for later',async()=>{
   const f=fixture();
   const variants=(type,entries)=>({key:type+'-set',name:type,type:'COMPONENT_SET',variants:entries.map(([key,name])=>{
     const c=new f.Node('COMPONENT',name);c.key=key;c.createInstance=()=>{const n=new f.Node('INSTANCE',name);n.mainComponent=c;f.page.appendChild(n);return n;};f.library.set(key,c);return {key,name,type:'COMPONENT'};
@@ -186,11 +187,13 @@ test('E4 proposes normal field variants and different final StatusTracker varian
   f.plan.items.find(e=>e.id==='address').description='Поле только для чтения';
   const {runtime,preview,input}=await prepared(f),proposals=Object.fromEntries(preview.choices.map(c=>[c.id,c]));
   assert.equal(proposals.name.selectedKey,'field-default');assert.equal(proposals.address.selectedKey,'field-readonly');
-  assert.equal(proposals.success.selectedKey,'status-sent');assert.equal(proposals.failure.selectedKey,'status-error');
-  assert.equal(preview.recommendationSummary.missing,0);assert.match(proposals.failure.reason,/статус соответствует/);assert.equal(f.imports.length,0);
+  assert.equal(proposals.success,undefined);assert.equal(preview.deferred.map(e=>e.id).sort().join(','),'failure,success');
+  assert.equal(preview.recommendationSummary.missing,0);assert.equal(f.imports.length,0);
+  const candidates=new Map([['status-sent',{key:'status-sent',knowledgeName:'StatusTracker',path:'Status=Sent'}],['status-error',{key:'status-error',knowledgeName:'StatusTracker',path:'Status=Error'}]]);
+  assert.equal(labRecommendBinding(f.plan.items.find(e=>e.id==='success'),f.plan,candidates).candidate.key,'status-sent');
+  assert.equal(labRecommendBinding(f.plan.items.find(e=>e.id==='failure'),f.plan,candidates).candidate.key,'status-error');
   const result=await runtime.run('apply',input);
-  assert.equal(f.api.getNodeById(result.snapshot.elements.find(e=>e.id==='failure').nodeId).mainComponent.key,'status-error');
-  assert.equal(f.api.getNodeById(result.snapshot.elements.find(e=>e.id==='success').nodeId).mainComponent.key,'status-sent');
+  assert.equal(result.snapshot.elements.some(e=>e.component==='StatusTracker'),false);
   assert.equal(result.appliedBindings.find(e=>e.id==='address').key,'field-readonly');
 });
 test('E4 recognizes named component families and proposes an equivalent alternative with a review note',async()=>{
@@ -199,15 +202,20 @@ test('E4 recognizes named component families and proposes an equivalent alternat
   const {preview}=await prepared(f);
   assert.equal(preview.choices.find(e=>e.id==='name').selectedKey,'input-default');
   assert.equal(preview.choices.find(e=>e.id==='g1').selectedKey,'island-normal');
-  assert.equal(preview.choices.find(e=>e.id==='success').selectedKey,'status-done');
-  assert.equal(preview.choices.find(e=>e.id==='failure').selectedKey,'status-error');
+  assert.equal(preview.choices.find(e=>e.id==='success'),undefined);assert.equal(preview.deferred.length,2);
   assert.notEqual(preview.choices.find(e=>e.id==='name').confidence,'high');
+  const candidates=new Map([['status-done',{key:'status-done',knowledgeName:'StatusTracker',path:'Success'}],['status-error',{key:'status-error',knowledgeName:'StatusTracker',path:'Error'}]]);
+  assert.equal(labRecommendBinding(f.plan.items.find(e=>e.id==='success'),f.plan,candidates).candidate.key,'status-done');
+  assert.equal(labRecommendBinding(f.plan.items.find(e=>e.id==='failure'),f.plan,candidates).candidate.key,'status-error');
 });
 test('E4 never proposes an unrelated icon or opposite outcome just to fill a missing binding',async()=>{
   const f=fixture();f.api.getLibraryByKeyAsync=async()=>({componentList:[{key:'icon',name:'Decorative star',type:'COMPONENT'},{key:'error-set',name:'StatusTracker',type:'COMPONENT_SET',variants:[{key:'error-only',name:'Error',type:'COMPONENT'}]}]});
   const {preview}=await prepared(f);
   assert.equal(preview.choices.find(e=>e.id==='name').selectedKey,'');assert.equal(preview.choices.find(e=>e.id==='name').confidence,'missing');
-  assert.equal(preview.choices.find(e=>e.id==='success').selectedKey,'');assert.equal(preview.choices.find(e=>e.id==='failure').selectedKey,'error-only');
+  assert.equal(preview.choices.find(e=>e.id==='success'),undefined);
+  const candidates=new Map([['error-only',{key:'error-only',knowledgeName:'StatusTracker',path:'Error'}],['icon',{key:'icon',knowledgeName:null,bindingType:null,path:'Decorative star'}]]);
+  assert.equal(labRecommendBinding(f.plan.items.find(e=>e.id==='success'),f.plan,candidates).candidate,null);
+  assert.equal(labRecommendBinding(f.plan.items.find(e=>e.id==='failure'),f.plan,candidates).candidate.key,'error-only');
 });
 test('E4 proposals are stable across catalog order and preserve manual per-element overrides',async()=>{
   const f=fixture(),base=f.api.getLibraryByKeyAsync;let reverse=false;
@@ -231,10 +239,11 @@ test('E4 distinguishes submit/cancel roles and avoids preselected checkbox varia
 });
 test('E4 outcome proposals work for different domains without importing unrelated business rules',async()=>{
   for(const domain of ['Доставка','Бронирование оборудования']){
-    const f=fixture(),base=f.api.getLibraryByKeyAsync;
+    const f=fixture();
     f.plan.groups[0].title=domain;f.plan.items.find(e=>e.id==='success').label='Подтверждено';f.plan.items.find(e=>e.id==='failure').label='Отказано';
-    f.api.getLibraryByKeyAsync=async key=>({componentList:(await base(key)).componentList.filter(c=>c.name!=='StatusTracker').concat({key:'statuses',name:'StatusTracker',type:'COMPONENT_SET',variants:[{key:'ok',name:'Success',type:'COMPONENT'},{key:'error',name:'Error',type:'COMPONENT'}]})});
-    const {preview}=await prepared(f);assert.equal(preview.choices.find(e=>e.id==='success').selectedKey,'ok');assert.equal(preview.choices.find(e=>e.id==='failure').selectedKey,'error');
+    const candidates=new Map([['ok',{key:'ok',knowledgeName:'StatusTracker',path:'Success'}],['error',{key:'error',knowledgeName:'StatusTracker',path:'Error'}]]);
+    assert.equal(labRecommendBinding(f.plan.items.find(e=>e.id==='success'),f.plan,candidates).candidate.key,'ok');
+    assert.equal(labRecommendBinding(f.plan.items.find(e=>e.id==='failure'),f.plan,candidates).candidate.key,'error');
   }
 });
 
@@ -321,7 +330,7 @@ test('E4 does not guess among duplicate slots, reports fallback and does not cha
   const f=fixture(),master=f.library.get('TextField-key'),before=labCanvasTree(master),create=master.createInstance;
   master.createInstance=()=>{const n=create();for(let i=0;i<2;i++){const t=new f.Node('TEXT','Label');t.characters='Label';n.appendChild(t);}return n;};
   const {result}=await applied(f);assert.ok(result.warnings.some(w=>w.includes('не определена однозначно')));assert.equal(labCanvasTree(master),before);
-  const instance=f.api.getNodeById(result.snapshot.elements.find(e=>e.id==='name').nodeId);assert.equal(instance.children.filter(n=>n.visible).length,0);assert.ok(instance.parent.children.some(n=>n.characters==='Имя'));
+  const instance=f.api.getNodeById(result.snapshot.elements.find(e=>e.id==='name').nodeId);assert.equal(instance.children.filter(n=>n.visible).length,0);assert.ok(instance.parent.children.some(n=>n.characters==='Имя'||(n.children||[]).some(c=>c.characters==='Имя')));
 });
 test('E4 font failure inside a component removes new output and leaves the source untouched',async()=>{
   const f=fixture(),create=f.library.get('TextField-key').createInstance,original=labCanvasTree(f.source);
@@ -346,15 +355,14 @@ test('E4 fits cards to content, overrides inherited auto layout and stretches fi
  const {result}=await applied(f),root=f.api.getNodeById(result.rootId),form=root.children[0],card=form.children[0];
  assert.equal(card.layoutMode,'NONE');assert.equal(card.paddingLeft,24);assert.ok(card.height<300);assert.ok(form.children[1].y>=card.y+card.height+16);
  const instance=f.api.getNodeById(result.snapshot.elements.find(e=>e.id==='name').nodeId);assert.equal(instance.x,24);assert.equal(instance.width,card.width-48);
- const label=instance.parent.children.find(n=>n.characters==='Имя');assert.ok(label.y<instance.y,'external label precedes input');
+ assert.equal(labelNode(f,result,'name').characters,'Имя');
 });
-test('E4 separates signature stage and retains data beside the result panel',async()=>{
+test('E4 separates signature stage and retains data beside the panel without placing StatusTracker',async()=>{
  const f=fixture();f.plan.groups[1].screen='signature';const {result}=await applied(f),root=f.api.getNodeById(result.rootId);
  assert.equal(result.snapshot.elements.find(e=>e.id==='address').screen,'signature');
  const signature=root.children.find(n=>n.name==='Подпись');assert.ok(signature);assert.ok(signature.children.some(n=>n.name==='Панель состояния'));assert.ok(signature.children.some(n=>n.name.startsWith('Сведения')));
- assert.equal(root.children[0].children.length,1);
- const status=f.api.getNodeById(result.snapshot.elements.find(e=>e.id==='success').nodeId);
- assert.equal(status.parent.name,'Панель состояния');assert.equal(status.x,(status.parent.width-status.width)/2);
+ assert.equal(root.children[0].children.length,1);assert.equal(root.children.some(n=>n.name.startsWith('Результат')),false);
+ assert.equal(result.deferred.length,2);assert.equal(result.snapshot.elements.some(e=>e.component==='StatusTracker'),false);
 });
 test('E4 removes sample monetary values and localizes the SMS placeholder without inventing a calculation',async()=>{
  const {labFillComponent}=require('../main.js'),f=fixture(),n=new f.Node('INSTANCE','Amount'),amount=new f.Node('TEXT','Amount');amount.characters='8 967 452,31 ₽';n.appendChild(amount);
@@ -382,5 +390,5 @@ test('E4 typography keeps assigned content instead of imported tabs and badge sa
  const badge=new f.Node('TEXT','Badge');badge.characters='100000';n.appendChild(badge);
  const tabs=new f.Node('FRAME','Tabs'),tab=new f.Node('TEXT','Tab');tab.characters='Tab name';tabs.appendChild(tab);n.appendChild(tabs);
  const result=await labFillComponent(f.api,n,{component:'Title',label:'Инвестирование в ЦФА'});
- assert.equal(result.label,title);assert.equal(title.characters,'Инвестирование в ЦФА');assert.equal(badge.visible,false);assert.equal(tabs.visible,false);assert.equal(title.fontSize,24);
+ assert.equal(result.label,title);assert.equal(title.characters,'Инвестирование в ЦФА');assert.equal(badge.visible,false);assert.equal(tabs.visible,false);assert.equal(title.fontSize,undefined);
 });
