@@ -8,7 +8,7 @@ test('E3 plans two distinct forms without catalog keys and retains all requireme
   const {prepare,evaluate}=await core;
   for(const [label,rule] of [['Имя получателя','Адрес нужен при доставке'],['Оборудование','Подтверждать сразу или согласовать — неизвестно']]){
     const f=fixture(label,rule),request=prepare({stage:'E3',input:f.input});
-    assert.equal(request.skill.name,'plan-form');assert.equal(request.skill.version,'1.5.0');
+    assert.equal(request.skill.name,'plan-form');assert.equal(request.skill.version,'1.6.0');
     assert.match(request.prompt,/semantic-plan/);assert.doesNotMatch(request.prompt,/storybook|knowledgeSource|libraryKey/);
     const answer=evaluate({stage:'E3',input:f.input,raw:JSON.stringify({result:JSON.stringify(f.plan)})});
     assert.equal(answer.validation.valid,true,JSON.stringify(answer.validation.errors));

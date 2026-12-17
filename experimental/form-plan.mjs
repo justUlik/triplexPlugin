@@ -21,7 +21,7 @@ export function formInput(input){
   const knowledge=JSON.parse(readFileSync(new URL('./knowledge/triplex-components.json',import.meta.url),'utf8'));
   const componentNames=knowledge.components.map(c=>c.name);
   const componentGuidance=knowledge.components.filter(c=>['Island','StatusTracker','MarkerStatus','Text','Title','Amount','TextField','NumberField','AmountField','SelectField','SMSField','Button','Checkbox'].includes(c.name)).map(({name,use,avoid})=>({name,use,avoid}));
-  const data={...input,mode:'semantic-plan',componentNames,componentGuidance,presentation:{schemaVersion:2,compositions:['stacked-form','form-with-signature-panel'],roles:['page-title','section-title','readonly','field','paragraph','primary-action','secondary-action','signature-code','content'],groupLayouts:['stack','readonly-grid']},libraryBound:false};
+  const data={...input,mode:'semantic-plan',componentNames,componentGuidance,presentation:{schemaVersion:2,compositions:['stacked-form','form-with-signature-panel','investment-application'],roles:['page-title','section-title','readonly','field','paragraph','primary-action','secondary-action','signature-code','content'],groupLayouts:['stack','readonly-grid','form-grid']},libraryBound:false};
   const context=Object.freeze({requirementIds:Object.freeze([...ids]),componentNames:Object.freeze(componentNames)});
   return {data,context};
 }

@@ -199,7 +199,7 @@ test('real main and built React UI complete E4→E5→E6→E5→E7 and block sta
   ui.setReply(req);await click(ui,'run2');input(ui.win,'review','Проверены все поля');await click(ui,'accept2');
   ui.setReply(f.plan);await click(ui,'run3');await click(ui,'accept3');
   ui.$('canvasLibraries').click();await until(()=>ui.$('canvasLibrary').querySelectorAll('input').length===3);
-  assert.match(ui.$('canvasRuntimeStatus').textContent,/main: e4-composition-v13/);
+  assert.match(ui.$('canvasRuntimeStatus').textContent,/main: e4-reference-v14/);
   assert.equal(ui.$('prepare4').disabled,true);assert.equal(ui.$('canvasLibrary').querySelectorAll('input:checked').length,0);
   ui.$('canvasSelectAll').click();assert.equal(ui.$('canvasLibrary').querySelectorAll('input:checked').length,3);
   ui.$('canvasSelectNone').click();assert.equal(ui.$('prepare4').disabled,true);

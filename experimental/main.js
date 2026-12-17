@@ -1280,10 +1280,11 @@ async function labInspect(api, {libraryKey} = {}) {
 // Semantic presentation contract shared with the bridge via the CommonJS export.
 function labValidatePresentation(plan){
   const roles=['page-title','section-title','readonly','field','paragraph','primary-action','secondary-action','signature-code','content'];
-  const templates=['stacked-form','form-with-signature-panel'];
+  const templates=['stacked-form','form-with-signature-panel','investment-application'];
   const v2=plan.schemaVersion===2;
   if(plan.schemaVersion!==undefined&&!v2)throw new Error('Неизвестная версия плана E3. Пересоздайте E3.');
   if(v2&&!templates.includes(plan.composition)||plan.composition!==undefined&&!templates.includes(plan.composition))throw new Error('Неизвестная композиция E3.');
+  if(plan.composition==='investment-application'&&!v2)throw new Error('Композиция investment-application требует schemaVersion 2. Пересоздайте E3.');
   const groups=new Map(plan.groups.map(g=>[g.id,g]));
   function screen(e,seen=new Set()){
     if(seen.has(e.id))throw new Error('Цикл групп E3.');seen.add(e.id);
@@ -1293,7 +1294,7 @@ function labValidatePresentation(plan){
   for(const e of [...plan.groups,...plan.items]){
     if(e.order!==undefined&&(!Number.isSafeInteger(e.order)||e.order<0||e.order>10000)||v2&&e.order===undefined)throw new Error('Нужен корректный order E3: '+e.id+'.');
     if(v2&&e.parentId===null&&!e.screen)throw new Error('Укажите screen для верхнего блока E3: '+e.id+'.');
-    if(e.layout!==undefined&&!['stack','readonly-grid'].includes(e.layout))throw new Error('Неизвестная раскладка группы E3.');
+    if(e.layout!==undefined&&!['stack','readonly-grid','form-grid'].includes(e.layout))throw new Error('Неизвестная раскладка группы E3.');
   }
   for(const i of plan.items){
     if(i.role!==undefined&&!roles.includes(i.role)||v2&&i.component!=='StatusTracker'&&!roles.includes(i.role))throw new Error('Неизвестная или отсутствующая роль E3: '+i.id+'.');
@@ -1307,6 +1308,8 @@ function labValidatePresentation(plan){
       pageTitles.add(stage);
     }
   }
+  if(plan.composition==='investment-application'&&!pageTitles.has('form'))throw new Error('Для заявления нужен page-title на form. Пересоздайте E3.');
+  for(const g of plan.groups)if(g.layout==='form-grid'&&plan.groups.some(c=>c.parentId===g.id))throw new Error('form-grid допускает элементы без вложенных групп.');
   for(const g of plan.groups)if(g.layout==='readonly-grid'){
     if(plan.groups.some(c=>c.parentId===g.id)||plan.items.some(i=>i.parentId===g.id&&i.role!=='readonly'))throw new Error('readonly-grid допускает только readonly-строки.');
   }
@@ -1428,7 +1431,7 @@ function labDeferredStatuses(plan){
   return (plan.items||[]).filter(i=>i.component==='StatusTracker').map(i=>({id:i.id,component:i.component,label:i.label,reason:'Финальные экраны отложены до отдельного шага после приёмки формы и подписи.'}));
 }
 // StatusTracker stays in the E3 plan, but this pass of E4 does not bind or place final result screens.
-function labBindingEntries(plan){return [...plan.groups.filter(g=>g.component).map(g=>({...g,label:g.title})),...plan.items.filter(i=>i.component!=='StatusTracker'&&!['page-title','section-title','paragraph'].includes(i.role))];}
+function labBindingEntries(plan){return [...plan.groups.filter(g=>g.component).map(g=>({...g,label:g.title})),...plan.items.filter(i=>i.component!=='StatusTracker'&&!['page-title','section-title','paragraph','readonly'].includes(i.role))];}
 function labPickTypographyKey(candidates,type,role){
   const ranked=[];
   for(const c of candidates.values()){
@@ -1437,7 +1440,9 @@ function labPickTypographyKey(candidates,type,role){
     if(/(?:default|normal|enabled|\brest\b|\bidle\b|по умолчанию|обычн|базов)/.test(words))score+=100;
     if(/(?:disabled|hover|focus|pressed|inverse|error|invalid|недоступ|неактив)/.test(words))score-=1800;
     if(role==='page-title'&&/(?:h1|page|large|display)/.test(words))score+=300;
+    if(role==='page-title'&&/\b28\b/.test(words))score+=100;
     if(role==='section-title'&&/(?:h2|h3|section|medium)/.test(words))score+=300;
+    if(role==='section-title'&&/\b(?:h3|20)\b/.test(words))score+=100;
     if(['body','readonly','paragraph'].includes(role)&&/(?:body|regular|primary)/.test(words))score+=200;
     if(['label','caption'].includes(role)&&/(?:caption|label|secondary)/.test(words))score+=200;
     ranked.push({key:c.key,score,path:c.path||c.label});
@@ -1622,7 +1627,7 @@ async function labFillComponent(api, instance, item, sample=null) {
   return {label:primary,value:sampleSlot,description:description&&item.description?description:null,warnings:[...(!primary&&item.component!=='Amount'?['Внутренняя подпись не определена однозначно; использован внешний текст.']:[]),...(item.description&&!description?['Внутреннее пояснение не определено однозначно; использован внешний текст.']:[])]};
 }
 
-const labCanvasProtocol='e4-composition-v13';
+const labCanvasProtocol='e4-reference-v14';
 function labCanvasReference(node){
   // E4 uses the FRAME as a position/size reference, never as a tree to inspect.
   return JSON.stringify({id:node.id,type:node.type,name:node.name,parentId:node.parent?.id,removed:node.removed,locked:node.locked,x:node.x,y:node.y,width:node.width,height:node.height,absoluteTransform:node.absoluteTransform});
@@ -1828,10 +1833,13 @@ function labCreateCanvasRuntime(api){
       root.x=(frame.absoluteTransform?.[0]?.[2]??frame.x??0)+(frame.width||800)+64;root.y=frame.absoluteTransform?.[1]?.[2]??frame.y??0;
       api.currentPage.appendChild(root);
       const entries=[],groups=new Map(),cursors=new Map(),layoutRanks=new Map(),mirrors=new Map(),warnings=[];
-      const layoutOrders=new Map(),blocks=new Map(),groupPlans=new Map(),nodeTypes=new Map();
+      const layoutOrders=new Map(),blocks=new Map(),groupPlans=new Map(),nodeTypes=new Map(),readonlyPairs=new Map(),chromeKinds=new Map(),fillWidth=new Set();
+      const investment=d.plan.composition==='investment-application',contentWidth=investment?Math.min(800,width-48):width-48;
+      function innerWidth(parent){return Array.from(screens.values()).includes(parent)?contentWidth:parent.width-48;}
+      function leftInset(parent){return Array.from(screens.values()).includes(parent)?(width-contentWidth)/2:24;}
       function registerBlock(parent,nodes,entry,rank=0){
         if(!blocks.has(parent.id))blocks.set(parent.id,[]);
-        blocks.get(parent.id).push({nodes,order:entry.order??10000,rank});
+        blocks.get(parent.id).push({nodes,order:entry.order??10000,rank,role:entry.role});
         for(const node of nodes){layoutOrders.set(node.id,entry.order??10000);layoutRanks.set(node.id,rank);}
       }
       const tight=new Set();
@@ -1845,8 +1853,16 @@ function labCreateCanvasRuntime(api){
       // Resize text only in recognized typographic slots; preserve library fonts and fills.
       // Respect the component's native minimum size and grow clipped wrappers bottom-up.
       function fitNode(node,available,component){
+        const pair=readonlyPairs.get(node.id);
+        if(pair){
+          node.resize(available,node.height);
+          fitNode(pair.label.node,available,nodeTypes.get(pair.label.node.id));
+          fitNode(pair.value.node,available,nodeTypes.get(pair.value.node.id));
+          pair.label.node.x=0;pair.label.node.y=0;pair.value.node.x=0;pair.value.node.y=pair.label.node.height+4;
+          node.resize(available,pair.value.node.y+pair.value.node.height);return node;
+        }
         const typographyType=['Title','Text','Caption','CodeText'].includes(component);
-        const stretch=typographyType||/Field$/.test(component)&&!['NumberField','SMSField'].includes(component);
+        const stretch=fillWidth.has(node.id)||typographyType||/Field$/.test(component)&&!['NumberField','SMSField'].includes(component);
         const minimum=Number.isFinite(node.minWidth)?node.minWidth:0;
         let target=stretch?Math.max(available,minimum):Math.max(minimum,Math.min(node.width,available));
         if(node.layoutMode==='HORIZONTAL'){node.primaryAxisSizingMode='FIXED';node.counterAxisSizingMode='AUTO';}
@@ -1857,16 +1873,28 @@ function labCreateCanvasRuntime(api){
         node.resize(target,Math.max(node.height,Number.isFinite(node.minHeight)?node.minHeight:0));
         function fitChildren(parent,depth=0){
           if(depth>60)return;
+          const manualTypography=typographyType&&(!parent.layoutMode||parent.layoutMode==='NONE');
+          let textY=Number.isFinite(parent.paddingTop)?parent.paddingTop:0;
           for(const child of parent.children||[]){
             if(child.visible===false)continue;
+            const contentWrapper=typographyType&&child.type!=='TEXT'&&(child.children||[]).length>0;
             const fieldSlot=/Field$/.test(component)&&child.type==='TEXT'&&/^(label|field label|description|helper text|placeholder|value|typed value)$/i.test(child.name);
-            const stretchChild=typographyType&&child.type==='TEXT'||fieldSlot||['STRETCH','SCALE'].includes(child.constraints?.horizontal)||child.layoutAlign==='STRETCH';
+            const stretchChild=typographyType&&child.type==='TEXT'||contentWrapper||fieldSlot||['STRETCH','SCALE'].includes(child.constraints?.horizontal)||child.layoutAlign==='STRETCH';
             if(stretchChild&&Number.isFinite(child.x)){
-              const previous=oldRects.get(child.id),right=Math.max(0,(oldRects.get(parent.id)?.width||parent.width)-(previous?.x??child.x)-(previous?.width??child.width)),w=Math.max(1,parent.width-child.x-right);
+              if(typographyType)child.x=Number.isFinite(parent.paddingLeft)?parent.paddingLeft:0;
+              const previous=oldRects.get(child.id);
+              // Typography specimens contain arbitrary demo margins. They are not content constraints.
+              const right=typographyType?(Number.isFinite(parent.paddingRight)?parent.paddingRight:0):Math.max(0,(oldRects.get(parent.id)?.width||parent.width)-(previous?.x??child.x)-(previous?.width??child.width));
+              const w=Math.max(1,parent.width-child.x-right);
+              if(contentWrapper){
+                if(child.layoutMode==='HORIZONTAL'){child.primaryAxisSizingMode='FIXED';child.counterAxisSizingMode='AUTO';}
+                if(child.layoutMode==='VERTICAL'){child.counterAxisSizingMode='FIXED';child.primaryAxisSizingMode='AUTO';}
+              }
               if(child.type==='TEXT')child.textAutoResize='HEIGHT';
               child.resize(w,child.height);
             }
             fitChildren(child,depth+1);
+            if(manualTypography){child.y=textY;textY+=child.height+4;}
           }
           // Growing ancestors exposes content cropped by a fixed imported wrapper.
           const bottom=Math.max(0,...(parent.children||[]).filter(c=>c.visible!==false).map(c=>c.y+c.height));
@@ -1880,7 +1908,7 @@ function labCreateCanvasRuntime(api){
         if(node.width>available){const message=node.name+': минимальная ширина компонента превышает колонку. Выберите более компактный вариант или расширьте экран.';if(d.plan.schemaVersion===2)throw new Error(message);warnings.push(message);}
         return node;
       }
-      async function placeText(parent,value,y,role='body',name,available=Math.max(100,parent.width-48)){
+      async function placeText(parent,value,y,role='body',name,available=Math.max(100,innerWidth(parent))){
         const title=role==='title'||role.endsWith('title');
         const order=title?[role,'Title']:role==='caption'||role==='label'?[role,'Caption','Text']:['body','Text'];
         for(const key of [...new Set(order)]){
@@ -1903,7 +1931,7 @@ function labCreateCanvasRuntime(api){
           if(!styled&&style&&('textStyleId' in n)){try{n.textStyleId=style.id||style;styled=true;}catch{}}
         }
         if(!styled){
-          n.fontSize=role==='page-title'?28:title?24:role==='caption'||role==='label'?14:16;
+          n.fontSize=role==='page-title'?28:title?(investment?20:24):investment?14:role==='caption'||role==='label'?14:16;
           n.fills=[{type:'SOLID',color:role==='label'||role==='caption'?{r:.45,g:.47,b:.49}:{r:0.12,g:0.14,b:0.16}}];
           usedPlainText=true;
         }
@@ -1916,7 +1944,7 @@ function labCreateCanvasRuntime(api){
       function screenFor(name){if(!screens.has(name))screens.set(name,makeFrame(root,name==='review'?'Проверка данных':'Подпись',++screenIndex*(width+64)));return screens.get(name);}
       function screenOf(e){return e.screen||(e.parentId===null?'form':screenOf(d.plan.groups.find(g=>g.id===e.parentId)));}
 
-      if(d.mockData){const mark=await placeText(form,'Моковые данные · пример заполнения',24,'caption','Моковые данные');layoutRanks.set(mark.node.id,-2);cursors.set(form.id,mark.node.y+mark.node.height+16);}
+      if(d.mockData&&!investment){const mark=await placeText(form,'Моковые данные · пример заполнения',24,'caption','Моковые данные');layoutRanks.set(mark.node.id,-2);cursors.set(form.id,mark.node.y+mark.node.height+16);}
       function cursor(n){return cursors.get(n.id)||24;}
       function finish(n,y){cursors.set(n.id,y);if(n.height<y+24)n.resize(n.width,y+24);}
       async function group(g){
@@ -1926,7 +1954,7 @@ function labCreateCanvasRuntime(api){
         if(g.component){const instance=own(components.get(g.id).createInstance());n=own(instance.detachInstance());for(const child of [...n.children])child.remove();}
         else n=own(api.createFrame());
         n.layoutMode='NONE';n.primaryAxisSizingMode='FIXED';n.counterAxisSizingMode='FIXED';n.paddingTop=24;n.paddingBottom=24;n.paddingLeft=24;n.paddingRight=24;n.itemSpacing=16;
-        parent.appendChild(n);n.name=g.title;n.x=24;n.y=cursor(parent);n.clipsContent=false;n.resize(Math.max(200,parent.width-48),80);cursors.set(n.id,24);groups.set(g.id,n);groupPlans.set(n.id,g);registerBlock(parent,[n],g);
+        parent.appendChild(n);n.name=g.title;n.x=24;n.y=cursor(parent);n.clipsContent=false;n.resize(Math.max(200,innerWidth(parent)),80);cursors.set(n.id,24);groups.set(g.id,n);groupPlans.set(n.id,g);registerBlock(parent,[n],g);
         const title=await placeText(n,g.title,24,'section-title','Заголовок группы');registerBlock(n,[title.node],{order:0},-1);entries.push({id:g.id,nodeId:n.id,labelId:title.labelId,component:g.component||'Group',screen:screenOf(g)});finish(n,24+title.node.height+16);finish(parent,n.y+n.height+24);return n;
       }
       for(const g of d.plan.groups)await group(g);
@@ -1935,9 +1963,16 @@ function labCreateCanvasRuntime(api){
         const parent=item.parentId===null?screenFor(screenOf(item)):groups.get(item.parentId);
         const roleText=['page-title','section-title','paragraph'].includes(item.role);
         let instance,content;
-        if(roleText){const placed=await placeText(parent,item.label,cursor(parent),item.role==='paragraph'?'body':item.role,item.role);instance=placed.node;content={label:find(placed.labelId),value:null,description:null,warnings:[]};}
+        if(item.role==='readonly'){
+          instance=own(api.createFrame());parent.appendChild(instance);instance.fills=[];instance.clipsContent=false;instance.layoutMode='NONE';instance.resize(Math.max(100,innerWidth(parent)),48);
+          const label=await placeText(instance,item.label,0,'label','Сведения: подпись · '+item.id,instance.width);
+          const value=await placeText(instance,samples.get(item.id)?.value||'—',0,'body','Сведения: значение · '+item.id,instance.width);
+          readonlyPairs.set(instance.id,{label,value});nodeTypes.set(instance.id,'ReadonlyPair');
+          content={label:find(label.labelId),value:find(value.labelId),description:null,warnings:[]};
+        }
+        else if(roleText){const placed=await placeText(parent,item.label,cursor(parent),item.role==='paragraph'?'body':item.role,item.role);instance=placed.node;content={label:find(placed.labelId),value:null,description:null,warnings:[]};}
         else {instance=own(components.get(item.id).createInstance());parent.appendChild(instance);content=await labFillComponent(api,instance,item,samples.get(item.id));}
-        instance.name=item.component+' · '+item.label;if(!roleText)nodeTypes.set(instance.id,item.component);sourceCurrent(d);
+        instance.name=item.component+' · '+item.label;if(!roleText&&item.role!=='readonly')nodeTypes.set(instance.id,item.component);sourceCurrent(d);
         const itemNodes=[];
         for(const warning of content.warnings)warnings.push(item.label+': '+warning);
         let label=content.label,labelId=content.label?.id;
@@ -1945,7 +1980,8 @@ function labCreateCanvasRuntime(api){
         const rank=item.role==='page-title'||!item.role&&item.component==='Title'?-1:['primary-action','secondary-action'].includes(item.role)||item.component==='Button'?1:0;
         if(item.parentId===null){layoutRanks.set(label.id,rank);layoutRanks.set(instance.id,rank);}
         instance.x=24;instance.y=content.label?cursor(parent):label.y+label.height+8;
-        const available=Math.max(100,parent.width-48);
+        const available=Math.max(100,innerWidth(parent));
+        if(groupPlans.get(parent.id)?.layout==='form-grid'&&item.role==='field')fillWidth.add(instance.id);
         fitNode(instance,available,nodeTypes.get(instance.id)||item.component);itemNodes.push(instance);
         if(!content.label&&!content.value&&['Text','Title','Caption','CodeText','Amount'].includes(item.component)&&instance.children?.length){
           // Unknown populated templates must not leak arbitrary demo content into the result.
@@ -1961,36 +1997,68 @@ function labCreateCanvasRuntime(api){
         if(item.options?.length)warnings.push(item.label+': варианты выбора сохранены в плане, но не установлены в экземпляре.');
         registerBlock(parent,itemNodes,item,rank);finish(parent,next);
       }
+      function chromeCard(screen,name,kind){
+        const sourceGroup=d.plan.groups.find(g=>g.component==='Island');
+        let card;
+        if(sourceGroup){const original=own(components.get(sourceGroup.id).createInstance());card=own(original.detachInstance());for(const child of [...card.children])child.remove();}
+        else {card=own(api.createFrame());card.fills=[{type:'SOLID',color:{r:1,g:1,b:1}}];card.cornerRadius=24;}
+        screen.appendChild(card);card.name=name;card.layoutMode='NONE';card.primaryAxisSizingMode='FIXED';card.counterAxisSizingMode='FIXED';card.clipsContent=false;card.resize(contentWidth,80);chromeKinds.set(card.id,kind);return card;
+      }
+      if(investment){
+        const screen=form,screenBlocks=blocks.get(screen.id)||[];
+        const titleBlocks=screenBlocks.filter(b=>b.role==='page-title'),actionBlocks=screenBlocks.filter(b=>['primary-action','secondary-action'].includes(b.role));
+        for(const [selected,name,kind,rank] of [[titleBlocks,'Шапка заявления','header',-1],[actionBlocks,'Действия заявления','actions',1]]){
+          if(!selected.length)continue;
+          const card=chromeCard(screen,name,kind);
+          for(const b of selected)for(const node of b.nodes)card.appendChild(node);
+          blocks.set(card.id,selected.map(b=>({...b,rank:0})));
+          const retained=(blocks.get(screen.id)||[]).filter(b=>!selected.includes(b));blocks.set(screen.id,retained);
+          registerBlock(screen,[card],{order:0},rank);
+        }
+      }
       // Grow and reflow nested groups after their contents are placed.
       function reflow(parent){
-        const grid=groupPlans.get(parent.id)?.layout==='readonly-grid';
-        const columns=grid&&parent.width>=648?2:1,cellWidth=(parent.width-48-(columns-1)*24)/columns;
+        const layout=groupPlans.get(parent.id)?.layout,grid=['readonly-grid','form-grid'].includes(layout);
+        const columns=grid&&parent.width>=648?2:1,gap=investment?0:24,available=innerWidth(parent),cellWidth=(available-(columns-1)*gap)/columns,inset=leftInset(parent);
         let y=24;
         const registered=blocks.get(parent.id)||[],known=new Set(registered.flatMap(b=>b.nodes.map(n=>n.id)));
         const all=[...registered,...(parent.children||[]).filter(n=>!known.has(n.id)).map(n=>({nodes:[n],order:layoutOrders.get(n.id)??10000,rank:layoutRanks.get(n.id)||0}))];
         all.sort((a,b)=>a.rank-b.rank||a.order-b.order);
+        if(chromeKinds.get(parent.id)==='actions'){
+          all.sort((a,b)=>(a.role==='primary-action')-(b.role==='primary-action')||a.order-b.order);
+          const measured=all.map(block=>{
+            let bottom=0,w=0;
+            for(const node of block.nodes){fitNode(node,available,nodeTypes.get(node.id)||'Button');node.y=24+bottom;bottom+=node.height+8;w=Math.max(w,node.width);}
+            return {block,width:w,height:Math.max(0,bottom-8)};
+          });
+          const total=measured.reduce((sum,b)=>sum+b.width,0)+Math.max(0,measured.length-1)*12;
+          let x=parent.width-24-total,bottom=24;
+          for(const m of measured){if(total>available){x=parent.width-24-m.width;for(const node of m.block.nodes)node.y+=bottom-24;}
+            for(const node of m.block.nodes)node.x=x;x+=m.width+12;bottom=total>available?bottom+m.height+12:Math.max(bottom,24+m.height);}
+          parent.resize(parent.width,Math.max(80,bottom+24));return;
+        }
         let col=0,rowHeight=0;
         for(const block of all){
           const nodes=block.nodes.filter(n=>!n.removed&&n.parent===parent&&n.visible!==false);if(!nodes.length)continue;
-          const heading=block.rank<0;
-          if(heading&&col){y+=rowHeight+16;col=0;rowHeight=0;}
-          const w=heading?parent.width-48:cellWidth;
+          const full=block.rank<0||layout==='form-grid'&&block.role!=='readonly';
+          if(full&&col){y+=rowHeight+16;col=0;rowHeight=0;}
+          const w=full?available:cellWidth;
           let bottom=y;
           for(let index=0;index<nodes.length;index++){
             const child=nodes[index];
-            if(groupsHas(child))reflow(child);
-            else if(columns>1&&!heading)fitNode(child,w,nodeTypes.get(child.id)||child.name.split(' · ')[0]);
+            if(groupsHas(child)){child.resize(w,child.height);reflow(child);}
+            else fitNode(child,w,nodeTypes.get(child.id)||child.name.split(' · ')[0]);
             if(index)bottom+=tight.has(child.id)?4:8;
-            child.x=24+(heading?0:col*(cellWidth+24));child.y=bottom;bottom+=child.height;
+            child.x=inset+(full?0:col*(cellWidth+gap));child.y=bottom;bottom+=child.height;
           }
-          if(heading){y=bottom+16;continue;}
+          if(full){y=bottom+(nodes.some(n=>chromeKinds.get(n.id)==='header')?24:16);continue;}
           rowHeight=Math.max(rowHeight,bottom-y);
           if(++col===columns){y+=rowHeight+16;col=0;rowHeight=0;}
         }
         if(col)y+=rowHeight+16;
         parent.resize(parent.width,Math.max(80,y-16+24));
       }
-      function groupsHas(node){return groupPlans.has(node.id);}
+      function groupsHas(node){return groupPlans.has(node.id)||chromeKinds.has(node.id);}
       for(const screen of screens.values())reflow(screen);
       for(const screen of root.children.filter(n=>!Array.from(screens.values()).includes(n))){let bottom=24;for(const child of screen.children||[])if(child.visible!==false)bottom=Math.max(bottom,child.y+child.height+24);screen.resize(screen.width,Math.max(320,bottom));}
       // Signature/result states retain read-only data on the left, while their panel changes.
@@ -2089,7 +2157,7 @@ function labCreateCanvasRuntime(api){
         return {id:screen.id,screen:panelEntries[0]?.screen||'form',contextIds:screen!==form&&contextItems.length?contextItems.map(item=>item.id):[],panelIds:panelEntries.map(entry=>entry.id)};
       });
       const deferredNote=deferred.length?'Финальные экраны StatusTracker отложены: '+deferred.map(e=>'«'+e.label+'»').join(', ')+'. Постройте их отдельным шагом после приёмки формы и подписи.':'';
-      active={root,frameId:d.frameId,pageId:d.pageId,sourceStamp:referenceStamp,entries,mirrors,views,deferred,limitations:[...warnings,'Визуальное соответствие инструкции требует сравнения в Pixso с проверенным эталоном; автоматическая геометрия не проверяет реальный рендеринг шрифтов.',...(d.mockData?['Макет содержит синтетические моковые данные. Примеры не являются требованиями или результатом бизнес-расчёта.']:[]),'Тексты заполняются внутри однозначно распознанных слотов без перезаписи стилей библиотеки. Неизвестные слоты используют типографику библиотеки или стиль; иначе внешний текст с предупреждением. Options, required и бизнес-условия не исполняются автоматически.',...(deferredNote?[deferredNote]:[]),'Подпись и проверка данных используют общий контекст формы слева от панели.','Реестр описывает управляемые внутренние или внешние подписи; остальные внутренние правки проверяются человеком.','Реестр и откат доступны до закрытия плагина.']};
+      active={root,frameId:d.frameId,pageId:d.pageId,sourceStamp:referenceStamp,entries,mirrors,views,deferred,limitations:[...warnings,'Геометрия проверяется автоматически; совпадение с эталоном и реальный рендеринг шрифтов требуют проверки в Pixso.',...(d.mockData?['Макет содержит синтетические моковые данные. Примеры не являются требованиями или результатом бизнес-расчёта.']:[]),'Тексты заполняются внутри однозначно распознанных слотов без перезаписи стилей библиотеки. Неизвестные слоты используют типографику библиотеки или стиль; иначе внешний текст с предупреждением. Options, required и бизнес-условия не исполняются автоматически.',...(deferredNote?[deferredNote]:[]),'Подпись и проверка данных используют общий контекст формы слева от панели.','Реестр описывает управляемые внутренние или внешние подписи; остальные внутренние правки проверяются человеком.','Реестр и откат доступны до закрытия плагина.']};
       active.writeStamp=labCanvasTree(root);draft=null;
       return {rootId:root.id,created:true,layoutChecks,mockData:d.mockData,deferred,mockValues:[...samples].filter(([,sample])=>sample?.source==='mock').map(([id,sample])=>({id,value:sample.value,source:'mock'})),sourceFrame:{id:frame.id,name:frame.name,pageId:d.pageId,width:frame.width,height:frame.height},referenceUpdated:referenceStamp!==d.sourceStamp,appliedBindings:entriesToBind.map(e=>({id:e.id,component:e.component,...candidateSummary(d.candidates.get(input.bindings[e.id]))})),...audit()};
     }catch(error){for(const node of created.reverse())if(!node.removed)try{node.remove();}catch{}active=null;throw error;}

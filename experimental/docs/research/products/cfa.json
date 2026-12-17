@@ -9,6 +9,12 @@
   "coverage": "scenario-reviewed",
   "visualEvidence": [
     {
+      "imageUrl": "references/cfa-investment-form.png",
+      "articleUrl": "user-provided:cfa-investment-form",
+      "method": "user-provided-screenshot-reviewed",
+      "notes": "Пользователь предоставил эталон первоначальной формы: отдельная шапка «Заявление на инвестирование»; карточка «Параметры выпуска» в две колонки; отдельная карточка «Расчёт условий» с количеством на всю строку и readonly-показателями в две колонки; общие Отмена/Создать справа внизу. На этом изображении нет выбора кошелька и СМС. Их наличие определяется задачей и отдельным этапом, не добавлять по умолчанию. Локальная композиция investment-application, layout readonly-grid/form-grid. В исходном изображении часть значений размыта: их нельзя восстанавливать."
+    },
+    {
       "imageUrl": "",
       "articleUrl": "https://www.sberbank.ru/help/business/cfa/release/101184",
       "method": "text-reviewed-no-verified-screenshot",

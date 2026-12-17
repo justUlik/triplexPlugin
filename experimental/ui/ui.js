@@ -13,7 +13,7 @@ function mountLabUI({document:doc=globalThis.document,window:win=globalThis.wind
   const bind=(id,event,handler)=>{const target=$(id),key='on'+event,previous=target[key];target[key]=handler;handlers.push(()=>{if(target[key]===handler)target[key]=previous;});};
   const state = {busy:false,accepted:Array(8).fill(false),valid:Array(8).fill(false),evidence:Array(8).fill(null),canvasPending:null,canvasDraft:null,mappingRows:[],canvasRevision:null,canvasLibraryLoaded:false,rootId:null,snapshot:null,frame:null,frameEvidence:null,frameRequest:null,records:[],pending:null,pendingLibrary:null,libraryRequest:null,libraryCount:0,sequence:0,recordSequence:0};
   const uiLibraryProtocol='libraries-v2';
-  const canvasRevision='e4-composition-v13';
+  const canvasRevision='e4-reference-v14';
   let libraryTimer;
   let inspectionTimer;
   $('status0').textContent='Ещё не проверено.';
@@ -170,8 +170,9 @@ function mountLabUI({document:doc=globalThis.document,window:win=globalThis.wind
     return {stage,input:stage==='E2'?{text:$('task').value.trim()}: {}};
   }
   function planPreview(plan){
-    const lines=['Группы'];
-    for(const g of plan.groups)lines.push('• '+g.title+(g.component?' ['+g.component+']':'')+(g.screen?' · экран '+g.screen:''));
+    const composition={'investment-application':'Заявление на инвестирование: шапка, две карточки и нижние действия','stacked-form':'Вертикальная форма','form-with-signature-panel':'Форма с отдельной панелью подписи'}[plan.composition];
+    const lines=[...(composition?['Композиция: '+composition,'']:[]),'Группы'];
+    for(const g of plan.groups)lines.push('• '+g.title+(g.component?' ['+g.component+']':'')+(g.screen?' · экран '+g.screen:'')+(g.layout==='readonly-grid'?' · сведения в две колонки':g.layout==='form-grid'?' · поле на всю строку, показатели в две колонки':''));
     lines.push('\nКомпоненты');
     for(const i of plan.items){lines.push('• '+i.label+' — '+i.component+(i.screen?' · экран '+i.screen:'')+(i.required===true?' (обязательное)':''));if(i.value)lines.push('  Значение: '+i.value);if(i.description)lines.push('  '+i.description);if(i.options?.length)lines.push('  Варианты: '+i.options.map(o=>o.label).join(', '));}
     if(plan.rules.length){lines.push('\nПравила');for(const r of plan.rules)lines.push('• '+r.text);}

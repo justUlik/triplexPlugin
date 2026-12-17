@@ -165,3 +165,72 @@ test('signature summaries preserve semantic group and item order rather than sou
   assert.deepEqual(cards.map(n=>n.name),['Сведения · Параметры выпуска','Сведения · Количество и расчёт']);
   const issuer=texts(cards[0]).find(t=>t.characters==='Эмитент'),rate=texts(cards[0]).find(t=>t.characters==='Ставка дохода');assert.ok(issuer.parent.x<rate.parent.x||issuer.parent.y<rate.parent.y);
 });
+
+function instructionFixture(){
+  const f=scenario(1000);f.plan.composition='investment-application';f.plan.rules=[];
+  f.plan.groups=f.plan.groups.filter(g=>g.id!=='sign');
+  f.plan.groups.find(g=>g.id==='fields').title='Расчёт условий';f.plan.groups.find(g=>g.id==='fields').layout='form-grid';
+  f.plan.items=f.plan.items.filter(i=>['title','issuer','quantity','create'].includes(i.id));
+  f.plan.items.find(i=>i.id==='title').label='Заявление на инвестирование';
+  f.plan.items.find(i=>i.id==='quantity').description='Доступно от 1 до 998796 шт.';
+  f.plan.items.push({id:'cancel',component:'Button',label:'Отмена',parentId:null,screen:'form',role:'secondary-action',order:0,requirementIds:['r1']});
+  const row=(id,label,parentId,order)=>({id,component:'Text',label,parentId,role:'readonly',order,requirementIds:['r1']});
+  f.plan.items.push(row('identifier','Идентификатор','params',20),row('offer','Срок предложения','params',30),row('distribution','Распределение активов','params',40),row('total','Сумма инвестирования','fields',20),row('income','Ожидаемый доход','fields',30),row('price','Цена 1 актива','fields',40),row('yield','Ставка дохода','fields',50));
+  return f;
+}
+
+test('regression: typography specimens do not preserve huge empty right margins or squeeze text to a few characters',async()=>{
+  const f=scenario();
+  for(const type of ['Text','Caption','Title']){
+    const c=f.library.get(type+'-key');c.createInstance=()=>{
+      const n=new f.Node('INSTANCE',type);n.mainComponent=c;n.width=1800;
+      const wrapper=new f.Node('FRAME','Typography content');wrapper.width=1600;wrapper.x=600;wrapper.y=300;
+      const t=new f.Node('TEXT',type==='Title'?'Title':'Label');t.characters='Label';t.width=28;t.x=500;t.y=300;t.fontSize=type==='Title'?28:14;
+      t.resize=function(w){this.width=w;this.height=Math.ceil(this.characters.length*7/w)*20;};
+      wrapper.appendChild(t);n.appendChild(wrapper);f.page.appendChild(n);return n;
+    };
+  }
+  const {root}=await apply(f);
+  for(const t of texts(root).filter(t=>t.characters==='Моковые данные · пример заполнения'||t.characters==='Эмитент'||t.characters==='Инвестирование в актив ЦФА')){
+    assert.ok(t.width>=150,`${t.characters}: ${t.width}px`);assert.ok(t.height<100,`${t.characters}: ${t.height}px`);
+  }
+});
+
+test('supplied instruction: centered 800px form, separate header, two-column cards, full-width quantity and right-aligned footer',async()=>{
+  const f=instructionFixture(),{root,node,result}=await apply(f,false),form=root.children[0];
+  const header=node('title').parent,params=node('params'),calc=node('fields'),footer=node('create').parent;
+  assert.notEqual(header,form);assert.notEqual(footer,form);assert.equal(header.width,800);assert.equal(params.width,800);assert.equal(calc.width,800);assert.equal(footer.width,800);
+  assert.equal(header.x,100);assert.equal(params.x,100);assert.equal(params.y-header.y-header.height,24);assert.equal(calc.y-params.y-params.height,16);assert.ok(header.y+header.height<params.y);assert.ok(params.y+params.height<calc.y);assert.ok(calc.y+calc.height<=footer.y);
+  assert.equal(node('quantity').width,752);assert.ok(node('total').y>node('quantity').y+node('quantity').height);
+  assert.equal(node('total').y,node('income').y);assert.equal(node('total').x,24);assert.equal(node('income').x,400);
+  assert.equal(node('create').y,node('cancel').y);assert.ok(node('cancel').x<node('create').x);assert.equal(node('create').x+node('create').width,footer.width-24);
+  assert.equal(texts(root).some(t=>t.characters.startsWith('Моковые данные')),false);assert.equal(result.layoutChecks.geometryValid,true);
+});
+
+test('reference composition remains valid on narrow screens and wraps footer actions when needed',async()=>{
+  const f=instructionFixture();f.source.resize(460,708);const {root,node,result}=await apply(f);
+  assert.equal(node('fields').width,412);assert.equal(node('quantity').width,364);assert.ok(node('income').y>node('total').y);assert.ok(node('create').y>node('cancel').y);
+  for(const t of texts(root).filter(t=>t.characters==='Эмитент'||t.characters==='Моковые данные · пример заполнения'))assert.ok(t.width>=150);
+  assert.equal(result.layoutChecks.geometryValid,true);
+});
+
+test('reference composition still supports separate SMS and E5/E6/E7 with managed readonly pairs',async()=>{
+  const f=instructionFixture();f.plan.groups.push({id:'sign',title:'Подписать СМС-кодом',component:'Island',parentId:null,screen:'signature',order:10,requirementIds:['r1']});
+  f.plan.items.push({id:'sms',component:'SMSField',label:'СМС-код',parentId:'sign',role:'signature-code',order:10,requirementIds:['r1']});
+  const {root,result,runtime,node}=await apply(f);
+  assert.ok(root.children[1]);assert.equal(result.snapshot.elements.find(e=>e.id==='sms').screen,'signature');
+  assert.equal(node('issuer').type,'FRAME');const pin=await runtime.run('pin',{snapshotId:result.snapshot.snapshotId});
+  const revised=await runtime.run('revise',{snapshotId:pin.snapshot.snapshotId,targetIds:['issuer'],changes:[{id:'issuer',op:'setText',text:'Эмитент актива'}]});
+  assert.equal(texts(root).filter(t=>t.characters==='Эмитент актива').length,2);
+  const repin=await runtime.run('pin',{snapshotId:revised.snapshot.snapshotId});const {pipelineInput}=await import('../pipeline.mjs');
+  assert.doesNotThrow(()=>pipelineInput('E7',{snapshot:repin.snapshot,plan:f.plan,requirements:[{id:'r1',kind:'field',text:'Форма по эталону с отдельной подписью',sourceRefs:['brief']}]}));
+});
+
+test('bridge and renderer accept reference layout and reject missing page title or nested form-grid groups',async()=>{
+  const {validateFormPlan,formInput}=await import('../form-plan.mjs');const f=instructionFixture(),context={requirementIds:['r1'],componentNames:[...f.library.values()].map(c=>c.name)};
+  assert.equal(validateFormPlan(f.plan,context).valid,true);
+  f.plan.items=f.plan.items.filter(i=>i.id!=='title');assert.equal(validateFormPlan(f.plan,context).valid,false);assert.throws(()=>labValidateCanvasPlan(f.plan),/page-title/);
+  const input=formInput({text:'Заявление',frame:{id:'f'},requirements:[{id:'r1',kind:'field',text:'Параметры',sourceRefs:['brief']}],questions:[]});
+  assert.ok(input.data.presentation.compositions.includes('investment-application'));assert.ok(input.data.presentation.groupLayouts.includes('form-grid'));
+  const nested=instructionFixture();nested.plan.groups.push({id:'nested',title:'Вложенный',parentId:'fields',order:1,requirementIds:['r1']});assert.equal(validateFormPlan(nested.plan,context).valid,false);
+});
